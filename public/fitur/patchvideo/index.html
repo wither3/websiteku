@@ -148,8 +148,8 @@ button,input{font-family:inherit}
     </div>
 
     <div class="engine" id="engine">
-      <button type="button" class="on" data-e="zero">Zero</button>
-      <button type="button" data-e="fenn">Fenn</button>
+      <button type="button" class="on" data-e="zero">Bagian 1</button>
+      <button type="button" data-e="fenn">Bagian 2</button>
     </div>
     <p class="engine-note" id="engineNote"></p>
 
@@ -1881,8 +1881,8 @@ let busy = false;
 let info = null;
 let engine = 'zero';
 const NOTES = {
-  zero:'Zero menulis ulang container menjadi 3 track (1 video dan 2 audio). Aliran video tidak disentuh.',
-  fenn:'Fenn memindahkan moov ke depan dan menimpa 4 frame audio terakhir dengan data tetap. Pemutar atau ffmpeg bisa melaporkan error kecil di ujung audio.'
+  zero:'Bagian 1 menulis ulang container menjadi 3 track (1 video dan 2 audio). Aliran video tidak disentuh.',
+  fenn:'Bagian 2 memindahkan moov ke depan dan menimpa 4 frame audio terakhir dengan data tetap. Pemutar atau ffmpeg bisa melaporkan error kecil di ujung audio.'
 };
 
 function size(b){
@@ -1955,7 +1955,7 @@ async function choose(f){
   info = null;
   $('panel').hidden = true;
   if(!patcherReady()){
-    setMsg('Mesin Zero gagal dimuat' + (window.__bootErrors.length ? ': ' + window.__bootErrors[0] : '.'),'err');
+    setMsg('Bagian 1 gagal dimuat' + (window.__bootErrors.length ? ': ' + window.__bootErrors[0] : '.'),'err');
     return;
   }
   if(!/\.(mp4|mov|m4v)$/i.test(f.name) && !/^video\//.test(f.type)){
@@ -2000,7 +2000,7 @@ async function runPatch(){
   try{
     let out;
     if(engine === 'fenn'){
-      if(!window.fennMp4Patcher) throw new Error('Mesin Fenn gagal dimuat' + (window.__bootErrors.length ? ': ' + window.__bootErrors[0] : '.'));
+      if(!window.fennMp4Patcher) throw new Error('Bagian 2 gagal dimuat' + (window.__bootErrors.length ? ': ' + window.__bootErrors[0] : '.'));
       out = window.fennMp4Patcher.processAndReport(bytes);
     }else{
       out = window.ZeroMp4Patcher.processAndReport(bytes);
@@ -2017,7 +2017,7 @@ async function runPatch(){
       chip('Resolusi', info && info.width && info.height ? info.width + '×' + info.height : '-') +
       chip('FPS', info && info.avgFps ? Number(info.avgFps.toFixed(2)) : '-') +
       chip('Durasi', clock(info && info.durationSec)) +
-      chip('Mesin', engine === 'fenn' ? 'Fenn' : 'Zero') +
+      chip('Metode', engine === 'fenn' ? 'Bagian 2' : 'Bagian 1') +
       chip('Ukuran hasil', size(result.size));
     return result;
   }finally{
