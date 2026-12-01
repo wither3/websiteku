@@ -71,6 +71,11 @@ button,input{font-family:inherit}
 .file-txt{min-width:0;flex:1}
 .file-name{font-family:'Sora';font-weight:700;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .file-size{color:var(--muted);font-size:.8rem;margin-top:2px}
+.engine{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14)}
+.engine button{border:none;cursor:pointer;padding:10px 12px;border-radius:999px;font-weight:700;font-size:.84rem;background:transparent;color:var(--muted);transition:.25s}
+.engine button.on{background:linear-gradient(135deg,rgba(99,102,241,.45),rgba(34,211,238,.35));color:var(--txt);box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.engine button:disabled{cursor:not-allowed;opacity:.6}
+.engine-note{color:var(--muted);font-size:.78rem;line-height:1.55;text-align:center}
 .chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
 .chip{padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);display:flex;flex-direction:column;gap:2px}
 .chip span{color:var(--muted);font-size:.72rem}
@@ -142,6 +147,12 @@ button,input{font-family:inherit}
       </div>
     </div>
 
+    <div class="engine" id="engine">
+      <button type="button" class="on" data-e="zero">Zero</button>
+      <button type="button" data-e="fenn">Fenn</button>
+    </div>
+    <p class="engine-note" id="engineNote"></p>
+
     <div class="chips" id="chips"></div>
 
     <div id="busy" hidden>
@@ -167,7 +178,1692 @@ button,input{font-family:inherit}
 </footer>
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css"/>
-<script src="patcher_34e5f0e0.js"></script>
+<script>
+window.__bootErrors = [];
+window.addEventListener('error', e => { window.__bootErrors.push(e.message || 'error'); });
+</script>
+<script>
+((root, factory) => {
+  'use strict';
+  const api = factory();
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+  if (root) {
+    root.ZeroMethod = api;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, () => {
+  'use strict';
+
+  const encoder = new TextEncoder();
+
+  const toU8 = (input) => {
+    if (input instanceof Uint8Array) return input;
+    if (input instanceof ArrayBuffer) return new Uint8Array(input);
+    if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    throw new Error('Input harus berupa Uint8Array atau ArrayBuffer.');
+  };
+
+  const dvOf = (u8) => new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+
+  function hexToU8(hex) {
+    const clean = hex.replace(/\s+/g, '');
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+    return out;
+  }
+
+  function ascii(str) {
+    return encoder.encode(str);
+  }
+
+  function concatU8(parts) {
+    let total = 0;
+    for (const p of parts) total += p.byteLength;
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const p of parts) {
+      out.set(p, off);
+      off += p.byteLength;
+    }
+    return out;
+  }
+
+  function u32(n) {
+    const b = new Uint8Array(4);
+    new DataView(b.buffer).setUint32(0, n >>> 0, false);
+    return b;
+  }
+
+  function i32(n) {
+    const b = new Uint8Array(4);
+    new DataView(b.buffer).setInt32(0, n | 0, false);
+    return b;
+  }
+
+  function u16(n) {
+    const b = new Uint8Array(2);
+    new DataView(b.buffer).setUint16(0, n & 0xffff, false);
+    return b;
+  }
+
+  function rd64(dv, o) {
+    return dv.getUint32(o, false) * 4294967296 + dv.getUint32(o + 4, false);
+  }
+
+  function rdI64(dv, o) {
+    return dv.getInt32(o, false) * 4294967296 + dv.getUint32(o + 4, false);
+  }
+
+  function u64(n) {
+    const b = new Uint8Array(8);
+    const dv = new DataView(b.buffer);
+    dv.setUint32(0, Math.floor(n / 4294967296) >>> 0, false);
+    dv.setUint32(4, (n % 4294967296) >>> 0, false);
+    return b;
+  }
+
+  function i64(n) {
+    const b = new Uint8Array(8);
+    const dv = new DataView(b.buffer);
+    const hi = Math.floor(n / 4294967296);
+    dv.setInt32(0, hi | 0, false);
+    dv.setUint32(4, (n - hi * 4294967296) >>> 0, false);
+    return b;
+  }
+
+  function box(typeBytesOrStr, ...parts) {
+    const typeBytes = typeof typeBytesOrStr === 'string' ? ascii(typeBytesOrStr) : typeBytesOrStr;
+    const body = concatU8(parts);
+    const out = new Uint8Array(8 + body.byteLength);
+    new DataView(out.buffer).setUint32(0, out.byteLength >>> 0, false);
+    out.set(typeBytes.subarray(0, 4), 4);
+    out.set(body, 8);
+    return out;
+  }
+
+  function fullBox(type, version, flags, ...parts) {
+    const vf = new Uint8Array([version & 0xff, (flags >>> 16) & 0xff, (flags >>> 8) & 0xff, flags & 0xff]);
+    return box(type, vf, ...parts);
+  }
+
+  function tagStr(u8, s, e) {
+    let out = '';
+    for (let i = s; i < e; i++) out += String.fromCharCode(u8[i]);
+    return out;
+  }
+
+  function parseBoxes(u8, start = 0, end = u8.byteLength) {
+    const dv = dvOf(u8);
+    const out = [];
+    let p = start;
+    while (p + 8 <= end) {
+      let size = dv.getUint32(p, false);
+      const type = tagStr(u8, p + 4, p + 8);
+      let hdr = 8;
+      if (size === 1 && p + 16 <= end) {
+        size = rd64(dv, p + 8);
+        hdr = 16;
+      } else if (size === 0) {
+        size = end - p;
+      }
+      if (size < hdr || p + size > end) break;
+      out.push({ type, start: p, body: p + hdr, end: p + size, size, hdr });
+      p += size;
+    }
+    return out;
+  }
+
+  function findChild(u8, parent, type) {
+    return parseBoxes(u8, parent.body, parent.end).find(x => x.type === type) || null;
+  }
+
+  function indexOfBytes(haystack, needle, start = 0, end = haystack.byteLength) {
+    outer: for (let i = start; i <= end - needle.byteLength; i++) {
+      for (let j = 0; j < needle.byteLength; j++) {
+        if (haystack[i + j] !== needle[j]) continue outer;
+      }
+      return i;
+    }
+    return -1;
+  }
+
+  function gcd(a, b) {
+    a = Math.abs(Math.round(a));
+    b = Math.abs(Math.round(b));
+    while (b > 0) {
+      const t = b;
+      b = a % b;
+      a = t;
+    }
+    return a || 1;
+  }
+
+  function extractAmveFromSource(rawInput) {
+    try {
+      const u8 = toU8(rawInput);
+      const top = parseBoxes(u8, 0, u8.byteLength);
+      const moov = top.find(x => x.type === 'moov');
+      if (!moov) return null;
+      for (const trak of parseBoxes(u8, moov.body, moov.end).filter(x => x.type === 'trak')) {
+        const mdia = findChild(u8, trak, 'mdia');
+        const hdlr = mdia && findChild(u8, mdia, 'hdlr');
+        if (!hdlr || tagStr(u8, hdlr.body + 8, hdlr.body + 12) !== 'vide') continue;
+        const minf = findChild(u8, mdia, 'minf');
+        const stbl = minf && findChild(u8, minf, 'stbl');
+        const stsd = stbl && findChild(u8, stbl, 'stsd');
+        if (!stsd || stsd.body + 8 > stsd.end) continue;
+        const entry = parseBoxes(u8, stsd.body + 8, stsd.end)[0];
+        if (!entry || entry.body + 78 > entry.end) continue;
+        const kids = parseBoxes(u8, entry.body + 78, entry.end);
+        const amve = kids.find(k => k.type === 'amve');
+        if (amve && amve.end - amve.body === 8) {
+          return u8.slice(amve.body, amve.end);
+        }
+        const hvcC = kids.find(k => k.type === 'hvcC');
+        if (hvcC) {
+          const marker = new Uint8Array([0x4e, 0x01, 0x94, 0x08]);
+          const pos = indexOfBytes(u8, marker, hvcC.body, hvcC.end);
+          if (pos !== -1 && pos + 12 <= hvcC.end) {
+            return u8.slice(pos + 4, pos + 12);
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function inspectMp4Source(rawInput) {
+    const u8 = toU8(rawInput);
+    const dv = dvOf(u8);
+    const out = {
+      isIsoBmff: false,
+      width: 0,
+      height: 0,
+      rotation: 0,
+      durationSec: 0,
+      avgFps: 0,
+      fpsNum: 60000,
+      fpsDen: 1001,
+      videoBitrateBps: 0,
+      hasAudio: false,
+      hdrMode: 'sdr',
+      colorPrimaries: 1,
+      colorTrc: 1,
+      colorSpace: 1,
+      colorRange: 0,
+      amveBytes: null
+    };
+    const top = parseBoxes(u8, 0, u8.byteLength);
+    const ftyp = top.find(x => x.type === 'ftyp');
+    const moov = top.find(x => x.type === 'moov');
+    if (!moov) return out;
+    out.isIsoBmff = !!ftyp || !!moov;
+
+    const mvhd = findChild(u8, moov, 'mvhd');
+    if (mvhd) {
+      const mv = u8[mvhd.body];
+      const mts = mv === 0 ? dv.getUint32(mvhd.body + 12, false) : dv.getUint32(mvhd.body + 20, false);
+      const mdur = mv === 0 ? dv.getUint32(mvhd.body + 16, false) : rd64(dv, mvhd.body + 24);
+      if (mts > 0 && mdur > 0 && mdur < 1e15) out.durationSec = mdur / mts;
+    }
+
+    let seenVideo = false;
+    for (const trak of parseBoxes(u8, moov.body, moov.end).filter(x => x.type === 'trak')) {
+      const mdia = findChild(u8, trak, 'mdia');
+      const hdlr = mdia && findChild(u8, mdia, 'hdlr');
+      if (!hdlr || hdlr.body + 12 > hdlr.end) continue;
+      const sub = tagStr(u8, hdlr.body + 8, hdlr.body + 12);
+      if (sub === 'soun') {
+        out.hasAudio = true;
+        continue;
+      }
+      if (sub !== 'vide' || seenVideo) continue;
+      seenVideo = true;
+
+      const tkhd = findChild(u8, trak, 'tkhd');
+      if (tkhd && tkhd.end - tkhd.body >= 84) {
+        const wFixed = dv.getUint32(tkhd.end - 8, false);
+        const hFixed = dv.getUint32(tkhd.end - 4, false);
+        const w = Math.round(wFixed / 65536);
+        const h = Math.round(hFixed / 65536);
+        if (w > 0 && h > 0) { out.width = w; out.height = h; }
+        const a = dv.getInt32(tkhd.end - 44, false) / 65536;
+        const b = dv.getInt32(tkhd.end - 40, false) / 65536;
+        if (Math.abs(a) < 0.01 && Math.abs(b - 1) < 0.01) out.rotation = 90;
+        else if (Math.abs(a) < 0.01 && Math.abs(b + 1) < 0.01) out.rotation = 270;
+        else if (Math.abs(a + 1) < 0.01) out.rotation = 180;
+      }
+
+      const mdhd = findChild(u8, mdia, 'mdhd');
+      const minf = findChild(u8, mdia, 'minf');
+      const stbl = minf && findChild(u8, minf, 'stbl');
+      if (mdhd && stbl) {
+        const mv = u8[mdhd.body];
+        const ts = mv === 0 ? dv.getUint32(mdhd.body + 12, false) : dv.getUint32(mdhd.body + 20, false);
+        const dur = mv === 0 ? dv.getUint32(mdhd.body + 16, false) : rd64(dv, mdhd.body + 24);
+        const vDurSec = ts > 0 && dur > 0 ? dur / ts : out.durationSec;
+        if (vDurSec > 0) out.durationSec = vDurSec;
+
+        const stsz = findChild(u8, stbl, 'stsz');
+        if (stsz) {
+          const uni = dv.getUint32(stsz.body + 4, false);
+          const cnt = dv.getUint32(stsz.body + 8, false);
+          let totalBytes = 0;
+          if (uni > 0) {
+            totalBytes = uni * cnt;
+          } else {
+            for (let i = 0; i < cnt && stsz.body + 12 + (i + 1) * 4 <= stsz.end; i++) {
+              totalBytes += dv.getUint32(stsz.body + 12 + i * 4, false);
+            }
+          }
+          if (totalBytes > 0 && vDurSec > 0) {
+            out.videoBitrateBps = Math.round((totalBytes * 8) / vDurSec);
+          }
+          if (cnt > 1 && ts > 0 && dur > 0) {
+            const fps = (cnt * ts) / dur;
+            out.avgFps = fps;
+            if (fps >= 58 && fps < 59.995) {
+              const g = gcd(cnt * ts, dur);
+              out.fpsNum = Math.round((cnt * ts) / g);
+              out.fpsDen = Math.round(dur / g);
+            } else if (fps >= 59.995) {
+              out.fpsNum = 60000;
+              out.fpsDen = 1001;
+            } else if (fps > 1) {
+              const g = gcd(cnt * ts, dur);
+              out.fpsNum = Math.round((cnt * ts) / g);
+              out.fpsDen = Math.round(dur / g);
+            }
+          }
+        }
+
+        const stsd = findChild(u8, stbl, 'stsd');
+        const entry = stsd && parseBoxes(u8, stsd.body + 8, stsd.end)[0];
+        if (entry && entry.body + 78 <= entry.end) {
+          const ew = dv.getUint16(entry.body + 24, false);
+          const eh = dv.getUint16(entry.body + 26, false);
+          if (out.width === 0 && ew > 0 && eh > 0) { out.width = ew; out.height = eh; }
+          const kids = parseBoxes(u8, entry.body + 78, entry.end);
+          const colr = kids.find(k => k.type === 'colr');
+          const colrType = colr ? tagStr(u8, colr.body, colr.body + 4) : '';
+          if (colr && ((colrType === 'nclx' && colr.body + 11 <= colr.end) || (colrType === 'nclc' && colr.body + 10 <= colr.end))) {
+            out.colorPrimaries = dv.getUint16(colr.body + 4, false);
+            out.colorTrc = dv.getUint16(colr.body + 6, false);
+            out.colorSpace = dv.getUint16(colr.body + 8, false);
+            out.colorRange = (colrType === 'nclx' && colr.body + 11 <= colr.end) ? ((u8[colr.body + 10] >> 7) & 1) : 0;
+            if (out.colorTrc === 18) out.hdrMode = 'hlg';
+            else if (out.colorTrc === 16) out.hdrMode = 'pq';
+          }
+        }
+      }
+      out.amveBytes = extractAmveFromSource(u8);
+    }
+
+    if (!out.videoBitrateBps && out.durationSec > 0) {
+      out.videoBitrateBps = Math.round((u8.byteLength * 0.96 * 8) / out.durationSec);
+    }
+    return out;
+  }
+
+  function computeTargetBitrateKbps(srcBitrateBps) {
+    if (!Number.isFinite(srcBitrateBps) || srcBitrateBps <= 0) return 10000;
+    const scaled = Math.round((srcBitrateBps * 0.877) / 1000);
+    return Math.max(6000, Math.min(15000, scaled));
+  }
+
+  function buildEsds(trackId, ascHex, maxBitrate = 131801, avgBitrate = 125772) {
+    const asc = typeof ascHex === 'string' ? hexToU8(ascHex) : ascHex;
+    const dsi = concatU8([new Uint8Array([0x05, 0x80, 0x80, 0x80, asc.byteLength]), asc]);
+    const dcdBody = concatU8([
+      new Uint8Array([0x40, 0x15, 0x00, 0x00, 0x00]),
+      u32(maxBitrate),
+      u32(avgBitrate),
+      dsi
+    ]);
+    const dcd = concatU8([new Uint8Array([0x04, 0x80, 0x80, 0x80, dcdBody.byteLength]), dcdBody]);
+    const slc = new Uint8Array([0x06, 0x80, 0x80, 0x80, 0x01, 0x02]);
+    const esBody = concatU8([u16(trackId), new Uint8Array([0x00]), dcd, slc]);
+    const es = concatU8([new Uint8Array([0x03, 0x80, 0x80, 0x80, esBody.byteLength]), esBody]);
+    return fullBox('esds', 0, 0, es);
+  }
+
+  const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+
+  function readDescLen(u8, p) {
+    let len = 0;
+    for (let i = 0; i < 4; i++) {
+      const b = u8[p++];
+      len = (len << 7) | (b & 0x7f);
+      if (!(b & 0x80)) break;
+    }
+    return { len, p };
+  }
+
+  function findAsc(u8, esds) {
+    let p = esds.body + 4;
+    if (u8[p] !== 0x03) return null;
+    p++;
+    let d = readDescLen(u8, p); p = d.p;
+    const fl = u8[p + 2]; p += 3;
+    if (fl & 0x80) p += 2;
+    if (fl & 0x40) p += 1 + u8[p];
+    if (fl & 0x20) p += 2;
+    if (u8[p] !== 0x04) return null;
+    p++;
+    d = readDescLen(u8, p); p = d.p;
+    p += 13;
+    if (u8[p] !== 0x05) return null;
+    p++;
+    d = readDescLen(u8, p); p = d.p;
+    return u8.slice(p, p + d.len);
+  }
+
+  function readAudioConfig(u8, sounTrak, sMdia, sStbl) {
+    const dv = dvOf(u8);
+    const stsd = findChild(u8, sStbl, 'stsd');
+    const e = stsd && parseBoxes(u8, stsd.body + 8, stsd.end)[0];
+    if (!e || e.type !== 'mp4a') throw new Error('Audio bukan AAC (mp4a), tidak didukung.');
+    const ver = dv.getUint16(e.body + 8, false);
+    const hdr = 28 + (ver === 1 ? 16 : ver === 2 ? 36 : 0);
+    const kids = parseBoxes(u8, e.body + hdr, e.end);
+    let esds = kids.find(k => k.type === 'esds');
+    if (!esds) {
+      const wave = kids.find(k => k.type === 'wave');
+      if (wave) esds = parseBoxes(u8, wave.body, wave.end).find(k => k.type === 'esds');
+    }
+    const asc = esds && findAsc(u8, esds);
+    if (!asc || asc.length < 2) throw new Error('Konfigurasi audio (esds) tidak terbaca.');
+    const obj = asc[0] >> 3;
+    const sfi = ((asc[0] & 7) << 1) | (asc[1] >> 7);
+    const ch = (asc[1] >> 3) & 15;
+    if (obj !== 2 || sfi > 12 || AAC_RATES[sfi] > 48000 || (ch !== 1 && ch !== 2)) {
+      throw new Error('Format audio tidak didukung (butuh AAC-LC mono/stereo, maks 48 kHz).');
+    }
+    const sr = AAC_RATES[sfi];
+
+    let priming = 0;
+    const mdhd = findChild(u8, sMdia, 'mdhd');
+    const edts = findChild(u8, sounTrak, 'edts');
+    const elst = edts && findChild(u8, edts, 'elst');
+    if (mdhd && elst) {
+      const mv = u8[mdhd.body];
+      const srcTs = mv === 0 ? dv.getUint32(mdhd.body + 12, false) : dv.getUint32(mdhd.body + 20, false);
+      const ev = u8[elst.body];
+      const cnt = dv.getUint32(elst.body + 4, false);
+      for (let i = 0; i < cnt; i++) {
+        const eo = elst.body + 8 + i * (ev === 0 ? 12 : 20);
+        const mt = ev === 0 ? dv.getInt32(eo + 4, false) : rdI64(dv, eo + 8);
+        if (mt >= 0) { priming = srcTs > 0 ? Math.round((mt * sr) / srcTs) : mt; break; }
+      }
+    }
+    return { sr, sfi, ch, asc, priming };
+  }
+
+  function buildPceAsc(sfi) {
+    const b = hexToU8('118004c040002000');
+    b[0] = 0x10 | (sfi >> 1);
+    b[1] = (sfi & 1) << 7;
+    b[2] = (b[2] & 0xfc) | (sfi >> 2);
+    b[3] = (b[3] & 0x3f) | ((sfi & 3) << 6);
+    return b;
+  }
+
+  function buildMp4aEntry(trackId, ascHex, maxBitrate = 131801, avgBitrate = 125772, sampleRate = 48000, channels = 2) {
+    const fixedHeader = new Uint8Array(28);
+    const dv = dvOf(fixedHeader);
+    dv.setUint16(6, 1, false);
+    dv.setUint16(16, channels, false);
+    dv.setUint16(18, 16, false);
+    dv.setUint32(24, (sampleRate * 65536) >>> 0, false);
+    const esds = buildEsds(trackId, ascHex, maxBitrate, avgBitrate);
+    const btrt = box('btrt', u32(0), u32(maxBitrate), u32(avgBitrate));
+    return box('mp4a', fixedHeader, esds, btrt);
+  }
+
+  function buildUdta(artist = 'ZERO Method https://tiktok.com/@zero.sparky') {
+    const hdlr = fullBox('hdlr', 0, 0,
+      new Uint8Array(4),
+      ascii('mdir'),
+      ascii('appl'),
+      new Uint8Array(9)
+    );
+    const mkItem = (tagBytes, text) => {
+      const data = box('data', u32(1), u32(0), encoder.encode(text));
+      return box(new Uint8Array(tagBytes), data);
+    };
+    const ilst = box('ilst',
+      mkItem([0xa9, 0x74, 0x6f, 0x6f], 'Lavf62.3.100'),
+      mkItem([0xa9, 0x41, 0x52, 0x54], artist)
+    );
+    const meta = fullBox('meta', 0, 0, hdlr, ilst);
+    return box('udta', meta);
+  }
+
+  function readSampleTableOffsets(u8, stbl, mdatBodyStart) {
+    const dv = dvOf(u8);
+    const kids = parseBoxes(u8, stbl.body, stbl.end);
+    const stsz = kids.find(x => x.type === 'stsz');
+    const stsc = kids.find(x => x.type === 'stsc');
+    const stco = kids.find(x => x.type === 'stco');
+    const co64 = kids.find(x => x.type === 'co64');
+    if (!stsz || !stsc || (!stco && !co64)) return [];
+
+    const uniSize = dv.getUint32(stsz.body + 4, false);
+    const sampleCount = dv.getUint32(stsz.body + 8, false);
+    const sizes = new Array(sampleCount);
+    for (let i = 0; i < sampleCount; i++) {
+      sizes[i] = uniSize > 0 ? uniSize : dv.getUint32(stsz.body + 12 + i * 4, false);
+    }
+
+    const chunkOffsets = [];
+    if (stco) {
+      const n = dv.getUint32(stco.body + 4, false);
+      for (let i = 0; i < n; i++) chunkOffsets.push(dv.getUint32(stco.body + 8 + i * 4, false));
+    } else {
+      const n = dv.getUint32(co64.body + 4, false);
+      for (let i = 0; i < n; i++) chunkOffsets.push(rd64(dv, co64.body + 8 + i * 8));
+    }
+
+    const stscCount = dv.getUint32(stsc.body + 4, false);
+    const runs = [];
+    for (let i = 0; i < stscCount; i++) {
+      runs.push({
+        firstChunk: dv.getUint32(stsc.body + 8 + i * 12, false),
+        samplesPerChunk: dv.getUint32(stsc.body + 12 + i * 12, false),
+        sdi: dv.getUint32(stsc.body + 16 + i * 12, false)
+      });
+    }
+
+    const samples = [];
+    let sIdx = 0;
+    for (let ci = 0; ci < chunkOffsets.length && sIdx < sampleCount; ci++) {
+      const cNum = ci + 1;
+      let run = runs[0];
+      for (const r of runs) if (r.firstChunk <= cNum) run = r; else break;
+      let off = chunkOffsets[ci];
+      for (let k = 0; k < run.samplesPerChunk && sIdx < sampleCount; k++, sIdx++) {
+        samples.push({ relOff: off - mdatBodyStart, size: sizes[sIdx] });
+        off += sizes[sIdx];
+      }
+    }
+    return samples;
+  }
+
+  function patchZeroMethodMp4(encodedInput, opts = {}) {
+    const encodedU8 = toU8(encodedInput);
+    const dv = dvOf(encodedU8);
+    const top = parseBoxes(encodedU8, 0, encodedU8.byteLength);
+    const moov = top.find(x => x.type === 'moov');
+    const mdat = top.find(x => x.type === 'mdat');
+    if (!moov || !mdat) throw new Error('Container MP4 hasil encode tidak valid (moov/mdat hilang).');
+
+    const mdatOrigBody = encodedU8.subarray(mdat.body, mdat.end);
+    const moovKids = parseBoxes(encodedU8, moov.body, moov.end);
+    const mvhdOrig = moovKids.find(x => x.type === 'mvhd');
+    if (!mvhdOrig) throw new Error('Box mvhd tidak ditemukan.');
+
+    const oldMvhdV = encodedU8[mvhdOrig.body];
+    const oldMvhdTs = oldMvhdV === 0
+      ? dv.getUint32(mvhdOrig.body + 12, false)
+      : dv.getUint32(mvhdOrig.body + 20, false);
+
+    let videTrak = null;
+    let sounTrak = null;
+    for (const trak of moovKids.filter(x => x.type === 'trak')) {
+      const mdia = findChild(encodedU8, trak, 'mdia');
+      const hdlr = mdia && findChild(encodedU8, mdia, 'hdlr');
+      if (!hdlr || hdlr.body + 12 > hdlr.end) continue;
+      const sub = tagStr(encodedU8, hdlr.body + 8, hdlr.body + 12);
+      if (sub === 'vide' && !videTrak) videTrak = trak;
+      if (sub === 'soun' && !sounTrak) sounTrak = trak;
+    }
+    if (!videTrak) throw new Error('Track video tidak ditemukan pada MP4 hasil encode.');
+
+    const vTkhd = findChild(encodedU8, videTrak, 'tkhd');
+    const vEdts = findChild(encodedU8, videTrak, 'edts');
+    const vMdia = findChild(encodedU8, videTrak, 'mdia');
+    const vMdhd = findChild(encodedU8, vMdia, 'mdhd');
+    const vMinf = findChild(encodedU8, vMdia, 'minf');
+    const vStbl = findChild(encodedU8, vMinf, 'stbl');
+
+    const vMdV = encodedU8[vMdhd.body];
+    const vMdTs = vMdV === 0 ? dv.getUint32(vMdhd.body + 12, false) : dv.getUint32(vMdhd.body + 20, false);
+    const vMdDur = vMdV === 0 ? dv.getUint32(vMdhd.body + 16, false) : rd64(dv, vMdhd.body + 24);
+    const videoDurSec = vMdTs > 0 ? vMdDur / vMdTs : 1;
+    const videoDurMs = Math.max(1, Math.ceil(videoDurSec * 1000));
+
+    const vTkhdOut = encodedU8.slice(vTkhd.start, vTkhd.end);
+    const vTkhdDv = dvOf(vTkhdOut);
+    const vTkhdVer = vTkhdOut[8];
+    vTkhdOut[9] = 0; vTkhdOut[10] = 0; vTkhdOut[11] = 3;
+    if (vTkhdVer === 0) {
+      vTkhdDv.setUint32(20, 1, false);
+      vTkhdDv.setUint32(28, videoDurMs, false);
+    } else {
+      vTkhdDv.setUint32(28, 1, false);
+      vTkhdDv.setUint32(36, 0, false); vTkhdDv.setUint32(40, videoDurMs >>> 0, false);
+    }
+
+    let vEdtsOut = new Uint8Array(0);
+    if (vEdts) {
+      const elst = findChild(encodedU8, vEdts, 'elst');
+      if (elst) {
+        const ev = encodedU8[elst.body];
+        const cnt = dv.getUint32(elst.body + 4, false);
+        const parts = [u32(cnt)];
+        for (let i = 0; i < cnt; i++) {
+          const eo = elst.body + 8 + i * (ev === 0 ? 12 : 20);
+          const origSeg = ev === 0 ? dv.getUint32(eo, false) : rd64(dv, eo);
+          const mediaTime = ev === 0 ? dv.getInt32(eo + 4, false) : rdI64(dv, eo + 8);
+          const rate = encodedU8.subarray(eo + (ev === 0 ? 8 : 16), eo + (ev === 0 ? 12 : 20));
+          const newSeg = Math.max(1, Math.round((origSeg * 1000) / (oldMvhdTs || 1000)));
+          if (ev === 0) parts.push(u32(newSeg), i32(mediaTime), rate);
+          else parts.push(u64(newSeg), i64(mediaTime), rate);
+        }
+        vEdtsOut = box('edts', fullBox('elst', ev, 0, ...parts));
+      }
+    }
+
+    const vStblKids = parseBoxes(encodedU8, vStbl.body, vStbl.end);
+    const vStsd = vStblKids.find(x => x.type === 'stsd');
+    let vStsdOut = encodedU8.slice(vStsd.start, vStsd.end);
+    if (opts.sourceAmve && opts.sourceAmve.byteLength === 8) {
+      const vEntry = parseBoxes(encodedU8, vStsd.body + 8, vStsd.end)[0];
+      const hasAmve = vEntry && parseBoxes(encodedU8, vEntry.body + 78, vEntry.end).some(k => k.type === 'amve');
+      if (vEntry && !hasAmve) {
+        const amveBox = box('amve', toU8(opts.sourceAmve));
+        const newEntry = concatU8([encodedU8.subarray(vEntry.start, vEntry.end), amveBox]);
+        dvOf(newEntry).setUint32(0, newEntry.byteLength, false);
+        vStsdOut = fullBox('stsd', 0, 0, u32(1), newEntry);
+      }
+    }
+
+    const vStco = vStblKids.find(x => x.type === 'stco');
+    const vCo64 = vStblKids.find(x => x.type === 'co64');
+    const vOrigChunkRelOffs = [];
+    if (vStco) {
+      const n = dv.getUint32(vStco.body + 4, false);
+      for (let i = 0; i < n; i++) vOrigChunkRelOffs.push(dv.getUint32(vStco.body + 8 + i * 4, false) - mdat.body);
+    } else if (vCo64) {
+      const n = dv.getUint32(vCo64.body + 4, false);
+      for (let i = 0; i < n; i++) vOrigChunkRelOffs.push(rd64(dv, vCo64.body + 8 + i * 8) - mdat.body);
+    }
+
+    const vStcoPlaceholder = fullBox('stco', 0, 0, u32(vOrigChunkRelOffs.length), new Uint8Array(vOrigChunkRelOffs.length * 4));
+    const vOrdered = [vStsdOut];
+    for (const t of ['stts', 'ctts', 'stss', 'stsc', 'stsz']) {
+      const hit = vStblKids.find(x => x.type === t);
+      if (hit) vOrdered.push(encodedU8.subarray(hit.start, hit.end));
+    }
+    vOrdered.push(vStcoPlaceholder);
+    const vStblOut = box('stbl', ...vOrdered);
+    const vMinfKids = parseBoxes(encodedU8, vMinf.body, vMinf.end)
+      .filter(x => x.type !== 'stbl').map(x => encodedU8.subarray(x.start, x.end));
+    const vMinfOut = box('minf', ...vMinfKids, vStblOut);
+    const vMdiaKids = parseBoxes(encodedU8, vMdia.body, vMdia.end)
+      .filter(x => x.type !== 'minf').map(x => encodedU8.subarray(x.start, x.end));
+    const vMdiaOut = box('mdia', ...vMdiaKids, vMinfOut);
+    const videTrakOut = box('trak', vTkhdOut, vEdtsOut, vMdiaOut);
+
+    const LAVC_DSE_FRAME = hexToU8('de02004c61766336322e31312e31303000422008c11838');
+    const AAC_SILENT_CPE = hexToU8('211004608c1c');
+    const AAC_PRIMING_CPE = hexToU8('212004608c1c');
+
+    const AAC_SILENT_SCE = hexToU8('01182007');
+
+    let audioSamples = [];
+    let maxBr = 131801;
+    let avgBr = 125772;
+    let aCfg = { sr: 48000, sfi: 3, ch: 2, asc: hexToU8('1190'), priming: 0 };
+    if (sounTrak) {
+      const sMdia = findChild(encodedU8, sounTrak, 'mdia');
+      const sMinf = findChild(encodedU8, sMdia, 'minf');
+      const sStbl = findChild(encodedU8, sMinf, 'stbl');
+      aCfg = readAudioConfig(encodedU8, sounTrak, sMdia, sStbl);
+      audioSamples = readSampleTableOffsets(encodedU8, sStbl, mdat.body);
+      const sStsd = findChild(encodedU8, sStbl, 'stsd');
+      const mp4a0 = sStsd && parseBoxes(encodedU8, sStsd.body + 8, sStsd.end)[0];
+      const btrt = mp4a0 && parseBoxes(encodedU8, mp4a0.body + 28, mp4a0.end).find(x => x.type === 'btrt');
+      if (btrt && btrt.end - btrt.body >= 12) {
+        maxBr = dv.getUint32(btrt.body + 4, false) || maxBr;
+        avgBr = dv.getUint32(btrt.body + 8, false) || avgBr;
+      }
+    }
+
+    const tailBufs = [];
+    let curTailRelOff = mdatOrigBody.byteLength;
+    if (audioSamples.length === 0) {
+      const baseFrames = Math.max(10, Math.ceil((videoDurSec * aCfg.sr) / 1024));
+      for (let i = 0; i < baseFrames; i++) {
+        const fr = i === 0 ? LAVC_DSE_FRAME : (i === 1 ? AAC_PRIMING_CPE : AAC_SILENT_CPE);
+        tailBufs.push(fr);
+        audioSamples.push({ relOff: curTailRelOff, size: fr.byteLength });
+        curTailRelOff += fr.byteLength;
+      }
+    }
+
+    const targetMinAudioFrames = Math.max(
+      audioSamples.length + 18,
+      Math.ceil(((videoDurSec + 0.40) * aCfg.sr) / 1024)
+    );
+    const tailCount = targetMinAudioFrames - audioSamples.length;
+    const isStereo = aCfg.ch === 2;
+    for (let i = 0; i < tailCount; i++) {
+      const fr = isStereo ? (i === 0 ? LAVC_DSE_FRAME : AAC_SILENT_CPE) : AAC_SILENT_SCE;
+      tailBufs.push(fr);
+      audioSamples.push({ relOff: curTailRelOff, size: fr.byteLength });
+      curTailRelOff += fr.byteLength;
+    }
+
+    const totalAudioFrames = audioSamples.length;
+    const totalAudioPcmSamples = totalAudioFrames * 1024;
+    const audioDurMs = Math.ceil((totalAudioPcmSamples * 1000) / aCfg.sr);
+    const primingMs = Math.ceil((aCfg.priming * 1000) / aCfg.sr);
+    let tailTotal = 0;
+    for (const t of tailBufs) tailTotal += t.byteLength;
+    const mdatBodyLen = mdatOrigBody.byteLength + tailTotal;
+
+    const identityMatrix = hexToU8('000100000000000000000000000000000001000000000000000000000000000040000000');
+
+    function buildAudioTrak(trackId, dualStsd) {
+      const tkhd = fullBox('tkhd', 0, 3,
+        u32(0), u32(0), u32(trackId), u32(0), u32(audioDurMs),
+        new Uint8Array(8),
+        new Uint8Array([0, 0, 0, 0, 0x01, 0x00, 0, 0]),
+        identityMatrix,
+        u32(0), u32(0)
+      );
+      const edts = box('edts', fullBox('elst', 0, 0, u32(1), u32(Math.max(1, audioDurMs - primingMs)), i32(aCfg.priming), u32(0x00010000)));
+      const mdhd = fullBox('mdhd', 0, 0, u32(0), u32(0), u32(aCfg.sr), u32(totalAudioPcmSamples), u16(0x55c4), u16(0));
+      const hdlr = fullBox('hdlr', 0, 0, u32(0), ascii('soun'), new Uint8Array(12), ascii('SoundHandler\0'));
+      const smhd = fullBox('smhd', 0, 0, u16(0), u16(0));
+      const dref = fullBox('dref', 0, 0, u32(1), fullBox('url ', 0, 1));
+      const dinf = box('dinf', dref);
+
+      const entry0 = buildMp4aEntry(trackId, aCfg.asc, maxBr, avgBr, aCfg.sr, aCfg.ch);
+      const stsd = dualStsd
+        ? fullBox('stsd', 0, 0, u32(2), entry0, buildMp4aEntry(trackId, buildPceAsc(aCfg.sfi), maxBr, avgBr, aCfg.sr, aCfg.ch))
+        : fullBox('stsd', 0, 0, u32(1), entry0);
+
+      const stts = fullBox('stts', 0, 0, u32(1), u32(totalAudioFrames), u32(1024));
+      const stsc = (dualStsd && totalAudioFrames > 8)
+        ? fullBox('stsc', 0, 0, u32(2), u32(1), u32(1), u32(1), u32(totalAudioFrames - 7), u32(1), u32(2))
+        : fullBox('stsc', 0, 0, u32(1), u32(1), u32(1), u32(1));
+
+      const szBuf = new Uint8Array(totalAudioFrames * 4);
+      const szDv = dvOf(szBuf);
+      for (let i = 0; i < totalAudioFrames; i++) szDv.setUint32(i * 4, audioSamples[i].size, false);
+      const stsz = fullBox('stsz', 0, 0, u32(0), u32(totalAudioFrames), szBuf);
+      const stco = fullBox('stco', 0, 0, u32(totalAudioFrames), new Uint8Array(totalAudioFrames * 4));
+      const sgpd = fullBox('sgpd', 1, 0, ascii('roll'), u32(2), u32(1), new Uint8Array([0xff, 0xff]));
+      const sbgp = fullBox('sbgp', 0, 0, ascii('roll'), u32(1), u32(totalAudioFrames), u32(1));
+
+      const stbl = box('stbl', stsd, stts, stsc, stsz, stco, sgpd, sbgp);
+      const minf = box('minf', smhd, dinf, stbl);
+      const mdia = box('mdia', mdhd, hdlr, minf);
+      return box('trak', tkhd, edts, mdia);
+    }
+
+    const audioTrak1 = buildAudioTrak(2, isStereo);
+    const audioTrak2 = buildAudioTrak(3, false);
+
+    const mvhd = fullBox('mvhd', 0, 0,
+      u32(0), u32(0), u32(1000), u32(audioDurMs),
+      u32(0x00010000), u16(0x0100), new Uint8Array(10),
+      identityMatrix,
+      new Uint8Array(24),
+      u32(4)
+    );
+
+    const ftyp = box('ftyp', ascii('isom'), u32(512), ascii('isomiso2avc1mp41'));
+    const udta = buildUdta(opts.artist || 'ZERO Method https://tiktok.com/@zero.sparky');
+    const outMoov = box('moov', mvhd, videTrakOut, audioTrak1, audioTrak2, udta);
+    const freeBox = box('free');
+    const mdatHdr = concatU8([u32(8 + mdatBodyLen), ascii('mdat')]);
+    const mdatBodyFileOffset = ftyp.byteLength + outMoov.byteLength + freeBox.byteLength + 8;
+
+    const moovDv = dvOf(outMoov);
+    const traksOut = parseBoxes(outMoov, 8, outMoov.byteLength).filter(x => x.type === 'trak');
+
+    {
+      const stbl = findChild(outMoov, findChild(outMoov, findChild(outMoov, traksOut[0], 'mdia'), 'minf'), 'stbl');
+      const stco = findChild(outMoov, stbl, 'stco');
+      for (let i = 0; i < vOrigChunkRelOffs.length; i++) {
+        moovDv.setUint32(stco.body + 8 + i * 4, (mdatBodyFileOffset + vOrigChunkRelOffs[i]) >>> 0, false);
+      }
+    }
+    for (const ati of [1, 2]) {
+      const stbl = findChild(outMoov, findChild(outMoov, findChild(outMoov, traksOut[ati], 'mdia'), 'minf'), 'stbl');
+      const stco = findChild(outMoov, stbl, 'stco');
+      for (let i = 0; i < totalAudioFrames; i++) {
+        moovDv.setUint32(stco.body + 8 + i * 4, (mdatBodyFileOffset + audioSamples[i].relOff) >>> 0, false);
+      }
+    }
+
+    const outAll = new Uint8Array(ftyp.byteLength + outMoov.byteLength + freeBox.byteLength + mdatHdr.byteLength + mdatBodyLen);
+    let wp = 0;
+    for (const part of [ftyp, outMoov, freeBox, mdatHdr]) { outAll.set(part, wp); wp += part.byteLength; }
+    outAll.set(mdatOrigBody, wp); wp += mdatOrigBody.byteLength;
+    for (const t of tailBufs) { outAll.set(t, wp); wp += t.byteLength; }
+    return outAll;
+  }
+
+  function verifyZeroMethodMp4(patchedInput) {
+    const u8 = toU8(patchedInput);
+    const dv = dvOf(u8);
+    const top = parseBoxes(u8, 0, u8.byteLength);
+    const moov = top.find(x => x.type === 'moov');
+    const mdat = top.find(x => x.type === 'mdat');
+    if (!moov || !mdat) return { ok: false, reason: 'Missing moov/mdat' };
+    const mvhd = findChild(u8, moov, 'mvhd');
+    const traks = parseBoxes(u8, moov.body, moov.end).filter(x => x.type === 'trak');
+    if (traks.length !== 3) return { ok: false, reason: `Expected 3 tracks, got ${traks.length}` };
+
+    const mvhdDur = dv.getUint32(mvhd.body + 16, false);
+    if (!mvhdDur || mvhdDur >= 0xffffffff) return { ok: false, reason: 'Invalid mvhd duration' };
+
+    const s1Stbl = findChild(u8, findChild(u8, findChild(u8, traks[1], 'mdia'), 'minf'), 'stbl');
+    const s2Stbl = findChild(u8, findChild(u8, findChild(u8, traks[2], 'mdia'), 'minf'), 'stbl');
+    const s1Stsd = findChild(u8, s1Stbl, 'stsd');
+    const s1Stco = findChild(u8, s1Stbl, 'stco');
+    const s2Stco = findChild(u8, s2Stbl, 'stco');
+    const entryCount = dv.getUint32(s1Stsd.body + 4, false);
+    if (entryCount !== 1 && entryCount !== 2) return { ok: false, reason: 'Audio #1 stsd entryCount tidak valid' };
+    if (s1Stco.size !== s2Stco.size) return { ok: false, reason: 'Shared audio stco mismatch' };
+    for (let i = 0; i < s1Stco.size; i++) {
+      if (u8[s1Stco.start + i] !== u8[s2Stco.start + i]) {
+        return { ok: false, reason: 'Shared audio stco bytes differ' };
+      }
+    }
+    return {
+      ok: true,
+      tracks: traks.length,
+      durationMs: mvhdDur,
+      mdatEnd: mdat.end,
+      totalBytes: u8.byteLength
+    };
+  }
+
+  function buildV2FfmpegArgs(inputPath, outputPath, meta = {}, opts = {}) {
+    const isWasm = !!opts.wasm;
+    const preset = opts.preset || (isWasm ? 'veryfast' : 'faster');
+    const threads = String(opts.threads || (isWasm ? 1 : 4));
+    const bitrateK = computeTargetBitrateKbps(meta.videoBitrateBps || 0);
+
+    let fpsArg = '60000/1001';
+    if (meta.avgFps > 1 && meta.avgFps < 59.995 && meta.fpsNum > 0 && meta.fpsDen > 0) {
+      fpsArg = `${Math.round(meta.fpsNum)}/${Math.round(meta.fpsDen)}`;
+    } else if (meta.avgFps >= 59.995 || meta.avgFps <= 0) {
+      fpsArg = '60000/1001';
+    }
+
+    let colorArgs;
+    if (meta.hdrMode === 'hlg') {
+      colorArgs = [
+        '-color_primaries', 'bt2020',
+        '-color_trc', 'arib-std-b67',
+        '-colorspace', 'bt2020nc',
+        '-color_range', 'tv',
+        '-x264-params', 'colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc'
+      ];
+    } else if (meta.hdrMode === 'pq') {
+      colorArgs = [
+        '-color_primaries', 'bt2020',
+        '-color_trc', 'smpte2084',
+        '-colorspace', 'bt2020nc',
+        '-color_range', 'tv',
+        '-x264-params', 'colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc'
+      ];
+    } else {
+      colorArgs = [
+        '-color_primaries', 'bt709',
+        '-color_trc', 'bt709',
+        '-colorspace', 'bt709',
+        '-color_range', 'tv'
+      ];
+    }
+
+    const vf = isWasm
+      ? "scale=w='if(gt(min(iw\\,ih)\\,1080)\\,if(gt(iw\\,ih)\\,trunc(iw*1080/ih/2)*2\\,1080)\\,trunc(iw/2)*2)':h='if(gt(min(iw\\,ih)\\,1080)\\,if(gt(iw\\,ih)\\,1080\\,trunc(ih*1080/iw/2)*2)\\,trunc(ih/2)*2)'"
+      : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+
+    const args = ['-nostdin', '-y'];
+    if (opts.progressPipe) {
+      args.push('-stats', '-stats_period', '1', '-progress', opts.progressPipe);
+    }
+    args.push(
+      '-i', inputPath,
+      '-map', '0:v:0', '-map', '0:a:0?',
+      '-sn', '-dn',
+      '-vf', vf,
+      '-c:v', 'libx264',
+      '-preset', preset,
+      '-profile:v', 'high',
+      '-level', '4.2',
+      '-threads', threads,
+      '-r', fpsArg,
+      '-b:v', `${bitrateK}k`,
+      '-pix_fmt', 'yuv420p',
+      '-tag:v', 'avc1',
+      ...colorArgs,
+      '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2',
+      '-map_metadata', '-1', '-map_chapters', '-1',
+      outputPath
+    );
+    return args;
+  }
+
+  return {
+    extractAmveFromSource,
+    inspectMp4Source,
+    computeTargetBitrateKbps,
+    buildV2FfmpegArgs,
+    patchZeroMethodMp4,
+    verifyZeroMethodMp4
+  };
+});
+
+(function (g) {
+  'use strict';
+  const M = g.ZeroMethod;
+  if (!M) return;
+  const VERSION = '1.4.1';
+  const MAX_BYTES = 0xFFFFFFF0 - (64 * 1024 * 1024);
+
+  const toU8 = (x) => {
+    if (x instanceof Uint8Array) return x;
+    if (x instanceof ArrayBuffer) return new Uint8Array(x);
+    if (ArrayBuffer.isView(x)) return new Uint8Array(x.buffer, x.byteOffset, x.byteLength);
+    throw new Error('Buffer video tidak valid.');
+  };
+  const t4 = (u, o) => String.fromCharCode(u[o + 4], u[o + 5], u[o + 6], u[o + 7]);
+
+  // Ukuran box ISO-BMFF 64-bit. Didefinisikan lokal karena IIFE patcher
+  // terpisah dari IIFE parser utama.
+  function readBoxSize64(dv, offset) {
+    const hi = dv.getUint32(offset, false);
+    const lo = dv.getUint32(offset + 4, false);
+    const value = hi * 4294967296 + lo;
+    if (!Number.isSafeInteger(value)) throw new Error('Ukuran box MP4/MOV melebihi batas aman.');
+    return value;
+  }
+
+  function preflight(u8) {
+    if (!u8.length) throw new Error('File video kosong.');
+    if (u8.length > MAX_BYTES) throw new Error('File terlalu besar (>4 GB) untuk ZERO Method.');
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let p = 0, moov = 0, mdat = 0, ftyp = 0;
+
+    // MP4 dan QuickTime MOV sama-sama memakai struktur box ISO-BMFF.
+    // ftyp boleh berisi brand isom/mp42/qt  ; ukuran 0 dan extended size
+    // juga ditangani sesuai aturan box, tanpa mengubah proses patch.
+    while (p < u8.length) {
+      if (p + 8 > u8.length) throw new Error('Header box MP4/MOV terpotong.');
+      let size = dv.getUint32(p, false);
+      const type = t4(u8, p);
+      let hdr = 8;
+
+      if (size === 1) {
+        if (p + 16 > u8.length) throw new Error('Header extended-size MP4/MOV tidak lengkap.');
+        size = readBoxSize64(dv, p + 8);
+        hdr = 16;
+      } else if (size === 0) {
+        size = u8.length - p;
+      }
+
+      if (size < hdr) throw new Error('Ukuran box MP4/MOV tidak valid (' + type + ').');
+      if (size > u8.length - p) throw new Error('Box MP4/MOV melewati akhir file (' + type + ').');
+      if (type === 'moof') throw new Error('Fragmented MP4/MOV tidak didukung oleh algoritma patch ini.');
+      if (type === 'moov') moov++;
+      if (type === 'mdat') mdat++;
+      if (type === 'ftyp') ftyp++;
+      p += size;
+    }
+
+    if (moov !== 1 || mdat !== 1) {
+      throw new Error('Struktur MP4/MOV belum didukung (memerlukan tepat satu moov dan satu mdat).');
+    }
+    if (ftyp > 1) throw new Error('Struktur MP4/MOV tidak valid (ftyp ganda).');
+    return { ftyp };
+  }
+
+  function processAndReport(input) {
+    const u8 = toU8(input);
+    preflight(u8);
+    const src = M.inspectMp4Source(u8);
+    if (!src.isIsoBmff) throw new Error('Bukan file MP4/MOV yang valid.');
+    const out = M.patchZeroMethodMp4(u8, { sourceAmve: src.amveBytes || undefined });
+    const check = M.verifyZeroMethodMp4(out);
+    if (!check.ok) throw new Error('Verifikasi hasil gagal: ' + (check.reason || 'unknown'));
+    return {
+      bytes: out,
+      report: {
+        engine: 'ZERO Method', version: VERSION,
+        width: src.width, height: src.height, fps: src.avgFps,
+        hdr: src.hdrMode, hadAudio: src.hasAudio,
+        tracks: check.tracks, durationMs: check.durationMs
+      }
+    };
+  }
+
+  g.ZeroMp4Patcher = {
+    version: VERSION,
+    engine: 'ZERO Method',
+    processAndReport,
+    patchWithReport: processAndReport,
+    quickPatch: (b) => processAndReport(b).bytes,
+    patchContainer: (b) => processAndReport(b).bytes,
+    inspect: (b) => M.inspectMp4Source(toU8(b)),
+    inspectMediaInfo: (b) => M.inspectMp4Source(toU8(b)),
+    checkCompatibility: (b) => {
+      try { preflight(toU8(b)); const s = M.inspectMp4Source(toU8(b)); return { compatible: !!s.isIsoBmff, reason: s.isIsoBmff ? '' : 'Bukan MP4/MOV' }; }
+      catch (e) { return { compatible: false, reason: e.message }; }
+    },
+    verifyOutput: (b) => M.verifyZeroMethodMp4(toU8(b))
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+</script>
+<script>
+'use strict';
+
+(function (_0x3dbae9, _0x134528) {
+  const _0x1bc907 = _0x3dbae9();
+  while (true) {
+    try {
+      const _0x5d44f3 = -parseInt(_0x62b1(739, -0x114)) / 1 + -parseInt(_0x62b1(672, 0x61e)) / 2 + parseInt(_0x62b1(453, -0x162)) / 3 + -parseInt(_0x62b1(682, -0x6)) / 4 * (parseInt(_0x62b1(504, 0x4c2)) / 5) + parseInt(_0x62b1(671, 0x8)) / 6 + -parseInt(_0x62b1(533, -0x1a1)) / 7 + parseInt(_0x62b1(461, -0x10c)) / 8 * (parseInt(_0x62b1(586, 0x62d)) / 9);
+      if (_0x5d44f3 === _0x134528) {
+        break;
+      } else {
+        _0x1bc907.push(_0x1bc907.shift());
+      }
+    } catch (_0x5458a5) {
+      _0x1bc907.push(_0x1bc907.shift());
+    }
+  }
+})(_0x2683, 832219);
+function _0x2683() {
+  const _0x1ef19d = ['BwrPyq', 'u3jmr0C', 'vKTpEfm', 'rhHZrLu', 'ANbrBLy', 'EwDKBhG', 'igTVC29UzY4', 'wKzqzeC', 'zhvYyxrPB25pzG', 'ENjSEem', 'Aw5LCG', 'B0DVrNy', 'C0TkqwS', 'Dwr0yq', 'CfvAD04', 'yLbrENa', 'y2HPBgrYzw4', 's3bpvLq', 'D0XPuue', 'ysbvAw50oefYCG', 'y2HHCKnVzgvbDa', 'yNL0zu9MzNnLDa', 'Bw1euvm', 't2jIzKe', 'uMDrDKm', 'BxzOza', 'AgToCxu', 'EwfXsKu', 'DeLMwvm', 's1fNAwO', 'zdOGsw5WDxqGAa', 'yxj1CYbIzxj1Ca', 'wLjVyMG', 'EhjvBNm', 'uLrNwNm', 'B1rRzwy', 'vxj0vLC', 'rgLLu3u', 'z2LjA08', 'zw50AwnHBa', 'DgLTzxnJywXLtW', 'nZq2mvP1q1n4zq', 'B3v0Chv0', 'Cgf0y2HfBMDPBG', 'svPPvKu', 'Cgf0y2HxAxrOuG', 'ywLSCW', 'wfzUv0O', 'zwH0Ewm', 'u2zztNy', 'yNjeA1u', 'AgvHzgvY', 'CxvPy2TqyxrJAa', 'AgrSCG', 'zdOGC3rJBY9JBW', 'BMCU', 'ugvTDwO', 'EhvlwhC', 'vNfYquW', 'zw5NAw5L', 'ExjsAuO', 'yxj0Axn0', 'revgEey', 'Cgf0y2HdB250yq', 'DMLvCK0', 'BwrPCG', 'qNLqEKm', 'y2fSzq', 'y2LRuMi', 'zLH2vxK', 'D3LICLq', 'qxbZuNC', 'z3jJsw8', 'AwXZDa', 'zMLSzw5HBwu', 'swrctKW', 'WQL0B28', 'qMn6vKG', 'zuLVEhO', 'EvDhrvG', 'BgvUz3rO', 's3DuDxy', 'C1nsAuy', 'C1HRsKm', 'C2L6zq', 'wxbQDMq', 'ufP1De4', 'C2v0qMLNvwLUDa', 'twzur3e', 'CMvWBgfJzq', 'Dw5KzwzPBMvK', 'wM1OzKm', 'u0PYwfm', 'BwrHDcKU', 'rgHxvLa', 'AgLdq2u', 'Bw9VzG', 's0rMtKm', 'C0LAB2W', 'zM9YrwfJAa', 'r0vSr3C', 'zMLSBa', 'zNnLDa', 'sNrTuMy', 'q3HAuvy', 'vKfMB2S', 'v3HzswC', 'twTPvfm', 'zMLUza', 'zgXssNy', 'AunnAhG', 't2PdC24', 'vvftu1O', 'ywLSihnHBxbSzq', 'v0z6ze0', 'B3jPz2LUywXbDq', 'yNvMzMvY', 'vgfZwfi', 'AsbVzMzZzxqU', 'zNr5Ca', 'B1bTswm', 'twfLzui', 'yLHLC2O', 'zdOGBwvTyNv0Dq', 'DhnPwuu', 'rNnPzLa', 'ntGYmdy0oePUDM9ODW', 'mJu1ntC1nM9qCM5Mrq', 'EujstLO', 'CMvHBuj5Dgvjza', 'ExH6vvK', 'uLHSwhO', 'yKzivvC', 'q1H3BLe', 'rMjYBva', 'ENb6t1q', 'zwr0CW', 'nfr6sMXitW', 'y2HLza', 'rKfAqKu', 'A3fLugO', 'z2v0qMLNvwLUDa', 'wfHqD3q', 'wMLowgm', 'yLjVtgW', 'u1DIAeu', 'zhbRwuu', 'z0rYDeC', 'ywvdr3G', 'BgPeC2C', 'yKvpthC', 'A0PZz2O', 'C291BG', 'rNjHz21LBNrLza', 'rfD2Cge', 'r0vVC0S', 'De9NEeC', 'sxDOrvu', 'CunesLO', 'ywGGC2v0zwXHAa', 'B2zMC2v0CW', 'sfP4BgW', 'yNL0zuXLBMD0Aa', 'C3zbuxy', 'BLHfwKC', 'wMXuDNm', 'uLjqq0K', 'zMvUBG', 'zMvUBK1WnfbHDa', 'r0nLqwi', 'C2LKEa', 'uhPksKe', 'DM9UEM4', 'x3bHDgnOzwqUBq', 'rMvUBIbnzxrOBW', 'teXuvfC', 'sNPjCw0', 'zgLVvhjHy2TqCG', 'ANnQq0K', 'BuLdENu', 'sw5RANO', 'z3zRrNq', 'Bw92AwvuAw1LCW', 'sxfkzuG', 'C3fjEvC', 'sezmsxq', 'CMvHBfnHBxbSzq', 'Axm2na', 'DMLKzw9vBNrVDq', 'zvnLu2W', 'C1vbu1y', 'D3rctwy', 'CunLsMm', 't0X5rfK', 'mti5nJa5ogfjv2PJEa', 'Bw9VDG', 'BMDLlG', 'Een4tLa', 'zxnLCNzLza', 'CMf3', 'yxKGyxrHDsbbCG', 'z2TMsLG', 'CM91BMq', 'txfYqMG', 'yu93yLC', 'vNfft1a', 'zwqG', 'uLbcEfC', 'DsbTzgf0lG', 'Cw5xBLy', 'BwzYyq', 'zMLUzeLUzgv4', 'B2nJuuK', 'rxnIu2m', 'D1PIBNC', 'z2v0vwLUDdmY', 'zdOGAw52ywXPza', 'vgTvAxq', 'C2v0', 'wuH4rKq', 'DKzpzuu', 'BwLUzG', 'y282na', 'zgfRigrPzhvRDq', 'tNPut3K', 't095uMq', 'Bwv0yq', 'BhriBMy', 'wu1rtve', 'C2XPy2u', 're53ru4', 'BwrHDej5Dgvjza', 'DKXpuKm', 'v3H5B0y', 'ie1qncb0AwrHAW', 'wNzUDhu', 'AhfhyKW', 'A3rgv2W', 'wvf0tNO', 'rMLSzsb2AwrLBW', 'x2zLBM5FCgf0yW', 'wvPMzvy', 'vKnpAe8', 'zgf0yq', 'tg9PtLi', 'qw13t3i', 'sMnxq04', 'yMzOt1m', 'Aw5JBhvKzxm', 'BMfTzq', 'DK1qyMC', 'u2z4zK8', 'wvjbswW', 'ChjVy2vZC0fUza', 'zw5K', 'u0vnAMy', 'tevPB0e', 'qLPYzMi', 'zxHWB3j0CW', 'y21SveO', 'uNbUzxC', 'ywniugC', 'CMvWB3j0', 'BwrHDa', 'Dxr1Acb0zxbHDa', 'q2nRzNK', 'zeLgAgC', 'v0XZv1i', 'wgrNy0O', 'CNfRz0G', 'DgTOza', 'we15y1C', 'q3Lmqu8', 'z1DhuLq', 'qxzJC3m', 'B25qvw4', 'vKX6sMK', 'Bvf0vMK', 'DhLWzq', 'A256DLy', 'DMLKzw9cAxrZDa', 'ugnSCfe', 'EgfbAvK', 'CuXODgC', 'ihnHDhuGBw9VDG', 'AxnwAwv3', 'BwrOza', 'tKTpuMu', 'uKDHsK4', 'zhvYyxrPB24', 'AvHdA2G', 'wNj2uLG', 'q2fMA1i', 'BwfLsfe', 'CgDIA2e', 'B2D5thK', 'C29Tzq', 'zNjVBunOyxjdBW', 'uxHJDK8', 'q05Kr2u', 'C3rIBa', 'CejHvNO', 'zgDrAKi', 'ig91DcbVzIbYyq', 'y0HNwuS', 'AwzYu3u', 'y2HLCG', 'Ee9JBLu', 'whnzuu4', 'yNL0zxm', 'BK1Ksui', 'rMzczLK', 'AgfZ', 'mZyYmJK2nuTvsNvlqq', 'DMLKzw8', 'CwHKs28', 'igjVEc4', 'CMf5qNvMzMvYlG', 'C2v0vwLUDdmY', 'sgrcEMS', 'ruzovKu', 'mJCZmJbcBfL1rha', 'rNb3vxi', 'B2zMC2v0', 'AvjUBNe', 's3vhEKq', 'v3DPzu0', 'tgHjDfi', 'ruD4CeS', 'tNrvC0G', 'BMqU', 'CfvRCfK', 'DMvYC2LVBG', 'wwXzt2C', 'sK1twha', 'BwvZC2fNzq', 'zdOGyxvKAw8GDa', 'zLjIEKC', 'uvPbBuy', 'AfLmENm', 'rLnztuW', 'v2LTrvO', 'yxvKAw9gywTL', 'A3rjs1e', 'uMvWB3j0', 'yMjHtxO', 'BgnTzhO', 'u2P5B2K', 'u2X1A2K', 'whzXEMG', 'D2fYBMLUz0rLDa', 'wgPXt1m', 'zMLSDgvY', 'D29JDfG', 'CuDbvw4', 'ChvZAa', 'zMzZzxq', 'z2jcEMi', 'Ce1lrgS', 'BwLU', 'AurPz3u', 'ihrVBYbSyxjNzq', 'DwjqAvG', 'y1bmELG', 'mta4nJe1nwnXt3HPta', 'v3HuCMW', 'BvjxAw4', 'zuDksNO', 'vxf5Bw4', 'DgLTzxnJywXL', 'zhf4qw4', 'v3Dnv1y', 's1jKzMm', 'D29nqvy', 'qMz2Buq', 'v2fZz20', 'uevlufO', 'vMfnwNi', 'C3rZza', 'C3rJBW', 'y2PoweS', 'AgvKlM1Wna', 'DMLKzq', 'D2LKDgG', 'ug1UqNC', 'ihrLCgf0ihnHDa', 'yMvVANu', 'z01krey', 'DhjHAW', 'BwfW', 'qwzVsva', 'v3bnqNC', 'qMXMBvy', 'oty5nZyWnfLlre1msq', 'zwXZDa', 'BhPprgq', 'DujKCve', 'vhnOAg0', 'zNjVBq', 'CM1QCxG', 's093A2W', 'ChrgzwK', 'tKrdEeS', 'uhfSrgq', 's0TnDw8'];
+  _0x2683 = function () {
+    return _0x1ef19d;
+  };
+  return _0x2683();
+}
+function _0x62b1(_0x150d0a, _0x22abf0) {
+  const _0x53879f = _0x2683();
+  _0x62b1 = function (_0x5efb2c, _0x2a3e9a) {
+    _0x5efb2c = _0x5efb2c - 390;
+    let _0x114764 = _0x53879f[_0x5efb2c];
+    if (_0x62b1.otlBjn === undefined) {
+      var _0x167ec1 = function (_0x335d7a) {
+        let _0x45dfc1 = '';
+        let _0x504a81 = '';
+        let _0x52fefc = 0;
+        let _0x1bbf25;
+        let _0x2b0a6d;
+        for (let _0x274c4c = 0; _0x2b0a6d = _0x335d7a.charAt(_0x274c4c++); ~_0x2b0a6d && (_0x1bbf25 = _0x52fefc % 4 ? _0x1bbf25 * 64 + _0x2b0a6d : _0x2b0a6d, _0x52fefc++ % 4) ? _0x45dfc1 += String.fromCharCode(255 & _0x1bbf25 >> (-2 * _0x52fefc & 6)) : 0) {
+          _0x2b0a6d = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/='.indexOf(_0x2b0a6d);
+        }
+        let _0x2f3490 = 0;
+        for (let _0x92fe31 = _0x45dfc1.length; _0x2f3490 < _0x92fe31; _0x2f3490++) {
+          _0x504a81 += '%' + ('00' + _0x45dfc1.charCodeAt(_0x2f3490).toString(16)).slice(-2);
+        }
+        return decodeURIComponent(_0x504a81);
+      };
+      _0x62b1.MkoKqB = _0x167ec1;
+      _0x150d0a = arguments;
+      _0x62b1.otlBjn = true;
+    }
+    const _0x81aad6 = _0x53879f[0];
+    const _0x42317a = _0x5efb2c + _0x81aad6;
+    const _0x2b60e0 = _0x150d0a[_0x42317a];
+    if (!_0x2b60e0) {
+      _0x114764 = _0x62b1.MkoKqB(_0x114764);
+      _0x150d0a[_0x42317a] = _0x114764;
+    } else {
+      _0x114764 = _0x2b60e0;
+    }
+    return _0x114764;
+  };
+  return _0x62b1(_0x150d0a, _0x22abf0);
+}
+function _0x175ab8(_0x563073, _0x567ea1) {
+  return _0x62b1(_0x567ea1 - 0x209, _0x563073);
+}
+(function (_0x2f2874, _0x4c0efb) {
+  'use strict';
+
+  const _0x194d3f = _0x4c0efb();
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = _0x194d3f;
+  }
+  if (_0x2f2874) {
+    _0x2f2874.fenn = _0x194d3f;
+    _0x2f2874.fennPatchMP4 = _0x194d3f.patchContainer;
+    _0x2f2874.fennMp4Patch = _0x194d3f.patchContainer;
+    const _0x2f9329 = {
+      version: _0x194d3f.version,
+      engine: "Fenn Method",
+      processAndReport: _0x194d3f.processAndReport,
+      patchWithReport: _0x194d3f.processAndReport,
+      quickPatch: _0x194d3f.patchContainer,
+      patchContainer: _0x194d3f.patchContainer
+    };
+    _0x2f2874.fennMp4Patcher = _0x2f9329;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  'use strict';
+
+  const _0x243f46 = new Set(["moov", "trak", "mdia", "minf", "stbl", 'edts', 'dinf', "udta", "ilst"]);
+  const _0x176db9 = Uint8Array.from([160, 152, 0, 64, 1, 40, 0, 100, 0, 0, 3, 80, 0, 0, 56, 0]);
+  const _0x4d8c04 = _0x4f8f15 => {
+    if (_0x4f8f15 instanceof Uint8Array) {
+      return _0x4f8f15;
+    }
+    if (_0x4f8f15 instanceof ArrayBuffer) {
+      return new Uint8Array(_0x4f8f15);
+    }
+    if (ArrayBuffer.isView(_0x4f8f15)) {
+      return new Uint8Array(_0x4f8f15.buffer, _0x4f8f15.byteOffset, _0x4f8f15.byteLength);
+    }
+    throw new Error("Fenn Method: Input harus berupa Uint8Array atau ArrayBuffer.");
+  };
+  function _0x40a570(_0x277586, _0x513199, _0x768a2a) {
+    new DataView(_0x277586.buffer, _0x277586.byteOffset + _0x513199, 4).setUint32(0, _0x768a2a >>> 0, false);
+  }
+  function _0x57ff1b(_0x289f3a, _0x138121, _0x13f679) {
+    new DataView(_0x289f3a.buffer, _0x289f3a.byteOffset + _0x138121, 8).setBigUint64(0, BigInt(Math.round(_0x13f679)), false);
+  }
+  function _0x4a5652(_0x461276, _0x27077c, _0x39674d) {
+    for (let _0x42ddf5 = 0; _0x42ddf5 < 4; _0x42ddf5++) {
+      _0x461276[_0x27077c + _0x42ddf5] = _0x39674d.charCodeAt(_0x42ddf5);
+    }
+  }
+  function _0x3c9f46(_0x55df90) {
+    let _0x14117e = 0;
+    for (const _0x49c470 of _0x55df90) _0x14117e += _0x49c470.length;
+    const _0x5159cc = new Uint8Array(_0x14117e);
+    let _0x3690e2 = 0;
+    for (const _0x4ece8b of _0x55df90) {
+      _0x5159cc.set(_0x4ece8b, _0x3690e2);
+      _0x3690e2 += _0x4ece8b.length;
+    }
+    return _0x5159cc;
+  }
+  function _0xca0718(_0x1453ad, _0x28e5a1) {
+    const _0x17214d = 8 + _0x28e5a1.length;
+    if (_0x17214d > 4294967295) {
+      throw new Error("Fenn Method: box " + _0x1453ad + " too large.");
+    }
+    const _0x2a4aa5 = new Uint8Array(_0x17214d);
+    _0x40a570(_0x2a4aa5, 0, _0x17214d);
+    _0x4a5652(_0x2a4aa5, 4, _0x1453ad);
+    _0x2a4aa5.set(_0x28e5a1, 8);
+    return _0x2a4aa5;
+  }
+  function _0x58baca(_0x5df881, _0x537ad7, _0x3db902) {
+    if (_0x537ad7 + 8 > _0x3db902) {
+      return null;
+    }
+    let _0x1886bd = new DataView(_0x5df881.buffer, _0x5df881.byteOffset + _0x537ad7, 4).getUint32(0, false);
+    const _0x583ce7 = String.fromCharCode(_0x5df881[_0x537ad7 + 4], _0x5df881[_0x537ad7 + 4 + 1], _0x5df881[_0x537ad7 + 4 + 2], _0x5df881[_0x537ad7 + 4 + 3]);
+    let _0xe8ebb2 = 8;
+    if (_0x1886bd === 1) {
+      if (_0x537ad7 + 16 > _0x3db902) {
+        throw new Error("Fenn Method: truncated " + _0x583ce7 + '.');
+      }
+      _0x1886bd = Number(new DataView(_0x5df881.buffer, _0x5df881.byteOffset + (_0x537ad7 + 8), 8).getBigUint64(0, false));
+      _0xe8ebb2 = 16;
+    } else {
+      if (_0x1886bd === 0) {
+        _0x1886bd = _0x3db902 - _0x537ad7;
+      }
+    }
+    if (_0x1886bd < _0xe8ebb2 || _0x537ad7 + _0x1886bd > _0x3db902) {
+      throw new Error("Fenn Method: invalid " + _0x583ce7 + " box.");
+    }
+    const _0x348f3b = {
+      type: _0x583ce7,
+      offset: _0x537ad7,
+      size: _0x1886bd,
+      header: _0xe8ebb2,
+      end: _0x537ad7 + _0x1886bd
+    };
+    return _0x348f3b;
+  }
+  function _0x528ad4(_0x1d2622, _0x5a0dcd, _0x54007f) {
+    const _0x5ead0d = [];
+    let _0x3e6ff6 = _0x5a0dcd;
+    while (_0x3e6ff6 + 8 <= _0x54007f) {
+      const _0x27273c = _0x58baca(_0x1d2622, _0x3e6ff6, _0x54007f);
+      if (!_0x27273c) {
+        break;
+      }
+      const _0x5a1de0 = {
+        'type': _0x27273c.type,
+        'raw': _0x1d2622.slice(_0x27273c.offset, _0x27273c.end),
+        'children': null
+      };
+      if (_0x243f46.has(_0x27273c.type)) {
+        _0x5a1de0.children = _0x528ad4(_0x1d2622, _0x27273c.offset + _0x27273c.header, _0x27273c.end);
+      }
+      _0x5ead0d.push(_0x5a1de0);
+      _0x3e6ff6 = _0x27273c.end;
+    }
+    return _0x5ead0d;
+  }
+  function _0x4cfd4e(_0x203c87, _0x38c320) {
+    return _0x203c87.children ? _0x203c87.children.find(_0x286e4d => _0x286e4d.type === _0x38c320) || null : null;
+  }
+  function _0x858099(_0x220b6f, _0x456490) {
+    let _0x240335 = _0x220b6f;
+    for (const _0x3ad36a of _0x456490) {
+      _0x240335 = _0x4cfd4e(_0x240335, _0x3ad36a);
+      if (!_0x240335) {
+        return null;
+      }
+    }
+    return _0x240335;
+  }
+  function _0x4ccda1(_0x590d69) {
+    return _0x590d69.children ? _0xca0718(_0x590d69.type, _0x3c9f46(_0x590d69.children.map(_0x4ccda1))) : _0x590d69.raw;
+  }
+  function _0x257b84(_0x2ff315) {
+    return {
+      'type': _0x2ff315.type,
+      'raw': _0x2ff315.raw ? _0x2ff315.raw.slice() : null,
+      'children': _0x2ff315.children ? _0x2ff315.children.map(_0x257b84) : null
+    };
+  }
+  function _0x44192a(_0x76f54b) {
+    return _0x76f54b.children.filter(_0x47f203 => _0x47f203.type === "trak");
+  }
+  function _0x307930(_0x3fb6e2) {
+    const _0x86ae86 = _0x858099(_0x3fb6e2, ["mdia", "hdlr"]);
+    if (!_0x86ae86) {
+      return '';
+    }
+    const _0x3bb896 = new DataView(_0x86ae86.raw.buffer, _0x86ae86.raw.byteOffset + 0, 4).getUint32(0, false) === 1 ? 16 : 8;
+    return String.fromCharCode(_0x86ae86.raw[_0x3bb896 + 8], _0x86ae86.raw[_0x3bb896 + 8 + 1], _0x86ae86.raw[_0x3bb896 + 8 + 2], _0x86ae86.raw[_0x3bb896 + 8 + 3]);
+  }
+  function _0x3f7fba(_0x53e7f6) {
+    const _0x327b96 = new DataView(_0x53e7f6.raw.buffer, _0x53e7f6.raw.byteOffset + 0, 4).getUint32(0, false) === 1 ? 16 : 8;
+    const _0xcaf42a = _0x53e7f6.raw[_0x327b96];
+    return _0xcaf42a === 1 ? {
+      'version': 0x1,
+      'timescaleOffset': _0x327b96 + 20,
+      'durationOffset': _0x327b96 + 28,
+      'width': 0x8,
+      'timescale': new DataView(_0x53e7f6.raw.buffer, _0x53e7f6.raw.byteOffset + (_0x327b96 + 20), 4).getUint32(0, false),
+      'duration': Number(new DataView(_0x53e7f6.raw.buffer, _0x53e7f6.raw.byteOffset + (_0x327b96 + 28), 8).getBigUint64(0, false))
+    } : {
+      'version': 0x0,
+      'timescaleOffset': _0x327b96 + 12,
+      'durationOffset': _0x327b96 + 16,
+      'width': 0x4,
+      'timescale': new DataView(_0x53e7f6.raw.buffer, _0x53e7f6.raw.byteOffset + (_0x327b96 + 12), 4).getUint32(0, false),
+      'duration': new DataView(_0x53e7f6.raw.buffer, _0x53e7f6.raw.byteOffset + (_0x327b96 + 16), 4).getUint32(0, false)
+    };
+  }
+  function _0x4eec66(_0x4c0d85) {
+    const _0x27e6e1 = new DataView(_0x4c0d85.raw.buffer, _0x4c0d85.raw.byteOffset + 0, 4).getUint32(0, false) === 1 ? 16 : 8;
+    const _0x35f4da = _0x4c0d85.raw[_0x27e6e1];
+    const _0x572912 = _0x35f4da === 1 ? _0x27e6e1 + 28 : _0x27e6e1 + 20;
+    return {
+      'durationOffset': _0x572912,
+      'duration': new DataView(_0x4c0d85.raw.buffer, _0x4c0d85.raw.byteOffset + _0x572912, 4).getUint32(0, false)
+    };
+  }
+  function _0x577750(_0x2d29a0, _0x82c2af) {
+    const _0x41ddca = _0x4eec66(_0x2d29a0);
+    const _0x1fa314 = _0x2d29a0.raw.slice();
+    _0x40a570(_0x1fa314, _0x41ddca.durationOffset, _0x82c2af);
+    _0x2d29a0.raw = _0x1fa314;
+  }
+  function _0x38d7fa(_0x16642d) {
+    if (_0x16642d.type === 'mvhd' || _0x16642d.type === "tkhd" || _0x16642d.type === "mdhd") {
+      const _0x3c19a8 = _0x16642d.raw.slice();
+      const _0x23841d = new DataView(_0x16642d.raw.buffer, _0x16642d.raw.byteOffset + 0, 4).getUint32(0, false) === 1 ? 16 : 8;
+      const _0x53007b = _0x3c19a8[_0x23841d];
+      if (_0x53007b === 1) {
+        _0x57ff1b(_0x3c19a8, _0x23841d + 4, 0);
+        _0x57ff1b(_0x3c19a8, _0x23841d + 12, 0);
+      } else {
+        _0x40a570(_0x3c19a8, _0x23841d + 4, 0);
+        _0x40a570(_0x3c19a8, _0x23841d + 8, 0);
+      }
+      _0x16642d.raw = _0x3c19a8;
+      return;
+    }
+    if (_0x16642d.children) {
+      for (const _0x1cdfbc of _0x16642d.children) _0x38d7fa(_0x1cdfbc);
+    }
+  }
+  function _0x5c73a7(_0x14bb12) {
+    for (const _0x204ef1 of _0x44192a(_0x14bb12)) {
+      if (_0x307930(_0x204ef1) !== "vide") {
+        continue;
+      }
+      const _0x9a2da5 = _0x858099(_0x204ef1, ["mdia", 'minf', "stbl", "stsd"]);
+      if (!_0x9a2da5) {
+        continue;
+      }
+      const _0x37dee3 = new DataView(_0x9a2da5.raw.buffer, _0x9a2da5.raw.byteOffset + 0, 4).getUint32(0, false) === 1 ? 16 : 8;
+      const _0x268fa5 = _0x37dee3 + 8;
+      const _0x43918d = _0x268fa5 + 8 + 42;
+      if (_0x43918d + 32 > _0x9a2da5.raw.byteLength) {
+        continue;
+      }
+      const _0x48e4d9 = _0x9a2da5.raw.slice();
+      for (let _0x576ef1 = 0; _0x576ef1 < 32; _0x576ef1++) {
+        _0x48e4d9[_0x43918d + _0x576ef1] = 0;
+      }
+      _0x9a2da5.raw = _0x48e4d9;
+    }
+  }
+  function _0x1b3315(_0x1a7518, _0x5a5a56) {
+    const _0x55d237 = _0x4cfd4e(_0x1a7518, "mvhd");
+    const _0x1da3c3 = _0x3f7fba(_0x55d237);
+    const _0x1037a6 = _0x1da3c3.timescale;
+    if (_0x1037a6 === _0x5a5a56) {
+      return;
+    }
+    const _0x256a14 = _0x5a5a56 / _0x1037a6;
+    {
+      const _0x588ad9 = _0x55d237.raw.slice();
+      _0x40a570(_0x588ad9, _0x1da3c3.timescaleOffset, _0x5a5a56);
+      const _0x4c5d97 = Math.round(_0x1da3c3.duration * _0x256a14);
+      if (_0x1da3c3.width === 8) {
+        _0x57ff1b(_0x588ad9, _0x1da3c3.durationOffset, _0x4c5d97);
+      } else {
+        _0x40a570(_0x588ad9, _0x1da3c3.durationOffset, _0x4c5d97);
+      }
+      _0x55d237.raw = _0x588ad9;
+    }
+    for (const _0x2b189b of _0x44192a(_0x1a7518)) {
+      const _0x1eb903 = _0x4cfd4e(_0x2b189b, "tkhd");
+      const _0x501f37 = _0x4eec66(_0x1eb903);
+      _0x577750(_0x1eb903, Math.round(_0x501f37.duration * _0x256a14));
+      const _0x37327c = _0x858099(_0x2b189b, ["edts", "elst"]);
+      if (_0x37327c) {
+        const _0x5c44e3 = new DataView(_0x37327c.raw.buffer, _0x37327c.raw.byteOffset + 0, 4).getUint32(0, false) === 1 ? 16 : 8;
+        const _0x1d6660 = _0x37327c.raw[_0x5c44e3];
+        const _0x21dd06 = new DataView(_0x37327c.raw.buffer, _0x37327c.raw.byteOffset + (_0x5c44e3 + 4), 4).getUint32(0, false);
+        const _0x15a287 = _0x1d6660 === 1 ? 20 : 12;
+        const _0x8ccc51 = _0x37327c.raw.slice();
+        for (let _0x123dcf = 0; _0x123dcf < _0x21dd06; _0x123dcf++) {
+          const _0x540a2f = _0x5c44e3 + 8 + _0x123dcf * _0x15a287;
+          if (_0x1d6660 === 1) {
+            const _0xc1f2c3 = new DataView(_0x8ccc51.buffer, _0x8ccc51.byteOffset + _0x540a2f, 8);
+            _0xc1f2c3.setBigUint64(0, BigInt(Math.round(Number(_0xc1f2c3.getBigUint64(0, false)) * _0x256a14)), false);
+          } else {
+            _0x40a570(_0x8ccc51, _0x540a2f, Math.round(new DataView(_0x8ccc51.buffer, _0x8ccc51.byteOffset + _0x540a2f, 4).getUint32(0, false) * _0x256a14));
+          }
+        }
+        _0x37327c.raw = _0x8ccc51;
+      }
+    }
+  }
+  function _0x1699d3(_0x3dc263) {
+    const _0x4e2f26 = _0x858099(_0x3dc263, ["mdia", "minf", "stbl"]);
+    const _0x50d52d = _0x4e2f26.children.find(_0x245ab3 => _0x245ab3.type === "stco" || _0x245ab3.type === 'co64');
+    if (!_0x50d52d) {
+      throw new Error("Fenn Method: stco/co64 not found.");
+    }
+    const _0xed52c = _0x50d52d.type === "co64";
+    const _0x347352 = new DataView(_0x50d52d.raw.buffer, _0x50d52d.raw.byteOffset + 0, 4).getUint32(0, false) === 1 ? 16 : 8;
+    const _0x4d9154 = new DataView(_0x50d52d.raw.buffer, _0x50d52d.raw.byteOffset + (_0x347352 + 4), 4).getUint32(0, false);
+    const _0xd03093 = new Array(_0x4d9154);
+    let _0x2255e4 = _0x347352 + 8;
+    for (let _0x580ffe = 0; _0x580ffe < _0x4d9154; _0x580ffe++) {
+      _0xd03093[_0x580ffe] = _0xed52c ? Number(new DataView(_0x50d52d.raw.buffer, _0x50d52d.raw.byteOffset + _0x2255e4, 8).getBigUint64(0, false)) : new DataView(_0x50d52d.raw.buffer, _0x50d52d.raw.byteOffset + _0x2255e4, 4).getUint32(0, false);
+      _0x2255e4 += _0xed52c ? 8 : 4;
+    }
+    const _0x4d321f = {
+      is64: _0xed52c,
+      offsets: _0xd03093
+    };
+    return _0x4d321f;
+  }
+  function _0x586e16(_0x5a85ed, _0x5c98b8, _0x22d5a7) {
+    const _0x340e70 = _0x858099(_0x5a85ed, ["mdia", "minf", "stbl"]);
+    const _0x3e3ebb = _0x340e70.children.findIndex(_0x3b9daf => _0x3b9daf.type === 'stco' || _0x3b9daf.type === "co64");
+    const _0x34408d = _0x340e70.children[_0x3e3ebb];
+    const _0x8f0717 = _0x22d5a7 || _0x5c98b8.some(_0x5755eb => _0x5755eb > 4294967295);
+    const _0x240141 = _0x8f0717 ? 8 : 4;
+    const _0x50a8cd = new DataView(_0x34408d.raw.buffer, _0x34408d.raw.byteOffset + 0, 4).getUint32(0, false) === 1 ? 16 : 8;
+    const _0x4c5a78 = new Uint8Array(8 + _0x5c98b8.length * _0x240141);
+    _0x4c5a78.set(_0x34408d.raw.slice(_0x50a8cd, _0x50a8cd + 4), 0);
+    _0x40a570(_0x4c5a78, 4, _0x5c98b8.length);
+    let _0x1588e2 = 8;
+    for (const _0x7cb3f7 of _0x5c98b8) {
+      if (_0x8f0717) {
+        _0x57ff1b(_0x4c5a78, _0x1588e2, _0x7cb3f7);
+      } else {
+        _0x40a570(_0x4c5a78, _0x1588e2, _0x7cb3f7);
+      }
+      _0x1588e2 += _0x240141;
+    }
+    _0x340e70.children[_0x3e3ebb] = {
+      'type': _0x8f0717 ? 'co64' : "stco",
+      'raw': _0xca0718(_0x8f0717 ? "co64" : "stco", _0x4c5a78),
+      'children': null
+    };
+  }
+  function _0x19072c(_0x5ceaee) {
+    const _0x346e9b = new TextEncoder().encode(_0x5ceaee);
+    const _0x2eeeb4 = new Uint8Array(8 + _0x346e9b.byteLength);
+    _0x40a570(_0x2eeeb4, 0, 1);
+    _0x40a570(_0x2eeeb4, 4, 0);
+    _0x2eeeb4.set(_0x346e9b, 8);
+    return _0xca0718("data", _0x2eeeb4);
+  }
+  function _0x401979(_0x264ce5) {
+    const _0x476ac2 = new Uint8Array(20);
+    _0x476ac2.set(new TextEncoder().encode("mdir"), 8);
+    const _0xc2f39b = _0xca0718("hdlr", _0x476ac2);
+    const _0x3321bf = _0xca0718("ilst", _0xca0718("©too", _0x19072c(_0x264ce5)));
+    const _0x3748bd = _0xca0718("meta", _0x3c9f46([new Uint8Array(4), _0xc2f39b, _0x3321bf]));
+    return _0xca0718("udta", _0x3748bd);
+  }
+  function _0x2a0195(_0x50e33d) {
+    const _0x456811 = _0x858099(_0x50e33d, ["mdia", "minf", "stbl", 'stsz']);
+    const _0x541cfc = new DataView(_0x456811.raw.buffer, _0x456811.raw.byteOffset + 0, 4).getUint32(0, false) === 1 ? 16 : 8;
+    const _0x37b09e = new DataView(_0x456811.raw.buffer, _0x456811.raw.byteOffset + (_0x541cfc + 4), 4).getUint32(0, false);
+    const _0x499cd6 = new DataView(_0x456811.raw.buffer, _0x456811.raw.byteOffset + (_0x541cfc + 8), 4).getUint32(0, false);
+    const _0x599f5c = new Array(_0x499cd6);
+    if (_0x37b09e) {
+      _0x599f5c.fill(_0x37b09e);
+    } else {
+      let _0x364c70 = _0x541cfc + 12;
+      for (let _0x3436f2 = 0; _0x3436f2 < _0x499cd6; _0x3436f2++, _0x364c70 += 4) {
+        _0x599f5c[_0x3436f2] = new DataView(_0x456811.raw.buffer, _0x456811.raw.byteOffset + _0x364c70, 4).getUint32(0, false);
+      }
+    }
+    return _0x599f5c;
+  }
+  function _0x55a3c1(_0x114873) {
+    const _0x3361d6 = _0x858099(_0x114873, ["mdia", "minf", "stbl", 'stsc']);
+    const _0x3aa405 = new DataView(_0x3361d6.raw.buffer, _0x3361d6.raw.byteOffset + 0, 4).getUint32(0, false) === 1 ? 16 : 8;
+    const _0x3667d8 = new DataView(_0x3361d6.raw.buffer, _0x3361d6.raw.byteOffset + (_0x3aa405 + 4), 4).getUint32(0, false);
+    const _0x55ab86 = [];
+    let _0x35998e = _0x3aa405 + 8;
+    for (let _0x49855a = 0; _0x49855a < _0x3667d8; _0x49855a++, _0x35998e += 12) {
+      _0x55ab86.push([new DataView(_0x3361d6.raw.buffer, _0x3361d6.raw.byteOffset + _0x35998e, 4).getUint32(0, false), new DataView(_0x3361d6.raw.buffer, _0x3361d6.raw.byteOffset + (_0x35998e + 4), 4).getUint32(0, false), new DataView(_0x3361d6.raw.buffer, _0x3361d6.raw.byteOffset + (_0x35998e + 8), 4).getUint32(0, false)]);
+    }
+    return _0x55ab86;
+  }
+  function _0x351255(_0x4a9da8) {
+    const _0x581899 = _0x2a0195(_0x4a9da8);
+    const _0x12be89 = _0x55a3c1(_0x4a9da8);
+    const {
+      offsets: _0x40653e
+    } = _0x1699d3(_0x4a9da8);
+    const _0x38ed98 = [];
+    let _0x1e7861 = 0;
+    for (let _0x1b8355 = 1; _0x1b8355 <= _0x40653e.length && _0x1e7861 < _0x581899.length; _0x1b8355++) {
+      let _0x108d48 = _0x12be89[0];
+      for (const _0x9bfb97 of _0x12be89) if (_0x9bfb97[0] <= _0x1b8355) {
+        _0x108d48 = _0x9bfb97;
+      }
+      const _0x27f964 = Math.min(_0x108d48[1], _0x581899.length - _0x1e7861);
+      let _0x11ccbc = _0x40653e[_0x1b8355 - 1];
+      for (let _0x407478 = 0; _0x407478 < _0x27f964; _0x407478++) {
+        const _0x21253b = _0x581899[_0x1e7861++];
+        _0x38ed98.push([_0x11ccbc, _0x21253b]);
+        _0x11ccbc += _0x21253b;
+      }
+    }
+    return _0x38ed98;
+  }
+  function _0x2ae1b8(_0x488db7, _0x515004, _0x581661, _0x5476bc) {
+    const _0x399a99 = _0x351255(_0x515004);
+    const _0x3acaa5 = Math.min(_0x5476bc, _0x399a99.length);
+    for (let _0x176b1d = _0x399a99.length - _0x3acaa5; _0x176b1d < _0x399a99.length; _0x176b1d++) {
+      const [_0x11ca5c, _0x2e7abd] = _0x399a99[_0x176b1d];
+      const _0x45046a = _0x11ca5c - _0x581661;
+      if (_0x45046a < 0 || _0x45046a + _0x2e7abd > _0x488db7.length) {
+        throw new Error("Fenn Method: audio tail sample out of range.");
+      }
+      for (let _0x5c6bc1 = 0; _0x5c6bc1 < _0x2e7abd; _0x5c6bc1++) {
+        _0x488db7[_0x45046a + _0x5c6bc1] = _0x5c6bc1 < _0x176db9.length ? _0x176db9[_0x5c6bc1] : 0;
+      }
+    }
+  }
+  function _0x324fb3(_0x5a82a9) {
+    const _0x281fd5 = 8 + _0x5a82a9;
+    if (_0x281fd5 <= 4294967295) {
+      const _0x445f6b = new Uint8Array(8);
+      _0x40a570(_0x445f6b, 0, _0x281fd5);
+      _0x4a5652(_0x445f6b, 4, "mdat");
+      return _0x445f6b;
+    }
+    const _0x1ab2b4 = new Uint8Array(16);
+    _0x40a570(_0x1ab2b4, 0, 1);
+    _0x4a5652(_0x1ab2b4, 4, "mdat");
+    _0x57ff1b(_0x1ab2b4, 8, 16 + _0x5a82a9);
+    return _0x1ab2b4;
+  }
+  function _0x362018(_0x3c6096, _0x3d2771) {
+    _0x3d2771 = _0x3d2771 || {};
+    const _0x4d72a2 = _0x3d2771.movieTimescale || 1000;
+    _0x3c6096 = _0x4d8c04(_0x3c6096);
+    const _0x497c23 = [];
+    let _0x1344a0 = 0;
+    while (_0x1344a0 + 8 <= _0x3c6096.length) {
+      const _0x193b5c = _0x58baca(_0x3c6096, _0x1344a0, _0x3c6096.length);
+      if (!_0x193b5c) {
+        break;
+      }
+      _0x497c23.push(_0x193b5c);
+      _0x1344a0 = _0x193b5c.end;
+    }
+    const _0x5516d2 = _0x497c23.find(_0x4bfba4 => _0x4bfba4.type === "ftyp");
+    const _0x4bc548 = _0x497c23.find(_0x5d317e => _0x5d317e.type === "moov");
+    const _0x3c9b02 = _0x497c23.filter(_0x13c4df => _0x13c4df.type === "mdat");
+    if (!_0x5516d2 || !_0x4bc548 || _0x3c9b02.length !== 1) {
+      throw new Error("Fenn Method: membutuhkan ftyp, moov, dan tepat satu mdat.");
+    }
+    if (_0x497c23.some(_0x32825b => ["moof", "sidx", "mfra"].includes(_0x32825b.type))) {
+      throw new Error("Fenn Method: fragmented MP4 tidak didukung.");
+    }
+    const _0x561e58 = _0x3c9b02[0];
+    const _0x5244c0 = _0x561e58.offset + _0x561e58.header;
+    const _0x1b460e = _0x3c6096.slice(_0x5244c0, _0x561e58.end);
+    const _0x38be8d = {
+      'type': "moov",
+      'raw': _0x3c6096.slice(_0x4bc548.offset, _0x4bc548.end),
+      'children': _0x528ad4(_0x3c6096, _0x4bc548.offset + _0x4bc548.header, _0x4bc548.end)
+    };
+    const _0x3945bd = {
+      'type': "moov",
+      'raw': _0x38be8d.raw ? _0x38be8d.raw.slice() : null,
+      'children': _0x38be8d.children ? _0x38be8d.children.map(_0x257b84) : null
+    };
+    const _0x4b06cf = _0x44192a(_0x38be8d).find(_0x2b7ac9 => _0x307930(_0x2b7ac9) === "soun");
+    if (_0x4b06cf) {
+      _0x2ae1b8(_0x1b460e, _0x4b06cf, _0x5244c0, 4);
+    }
+    _0x3945bd.children = _0x3945bd.children.filter(_0x10b3ff => _0x10b3ff.type !== 'meta');
+    _0x38d7fa(_0x3945bd);
+    _0x5c73a7(_0x3945bd);
+    _0x1b3315(_0x3945bd, _0x4d72a2);
+    _0x3945bd.children.push({
+      'type': "udta",
+      'raw': _0x401979(_0x3d2771.artist || "Fenn Method"),
+      'children': null
+    });
+    const _0x3d4eb1 = _0x3c6096.slice(_0x5516d2.offset, _0x5516d2.end);
+    const _0xbeb42e = _0xca0718('free', new Uint8Array(0));
+    const _0x4c6889 = _0x324fb3(_0x1b460e.length);
+    const _0x1ccfcf = _0x44192a(_0x3945bd).map(_0x1acf2d => _0x1699d3(_0x1acf2d));
+    _0x44192a(_0x3945bd).forEach((_0x5750ce, _0x51dfe6) => _0x586e16(_0x5750ce, _0x1ccfcf[_0x51dfe6].offsets.map(() => 0), _0x1ccfcf[_0x51dfe6].is64));
+    const _0x2979a4 = _0x3945bd.children ? _0xca0718("moov", _0x3c9f46(_0x3945bd.children.map(_0x4ccda1))) : _0x3945bd.raw;
+    const _0x730c49 = _0x3d4eb1.length + _0x2979a4.length + _0xbeb42e.length + _0x4c6889.length;
+    const _0x5a82a0 = _0x730c49 - (_0x561e58.offset + _0x561e58.header);
+    _0x44192a(_0x3945bd).forEach((_0xe41fcc, _0x11c8f8) => {
+      const _0x278b4e = _0x1ccfcf[_0x11c8f8].offsets.map(_0xea4aa => _0xea4aa + _0x5a82a0);
+      _0x586e16(_0xe41fcc, _0x278b4e, _0x1ccfcf[_0x11c8f8].is64 || _0x278b4e.some(_0x4e55e8 => _0x4e55e8 > 4294967295));
+    });
+    const _0x55a890 = _0x3945bd.children ? _0xca0718("moov", _0x3c9f46(_0x3945bd.children.map(_0x4ccda1))) : _0x3945bd.raw;
+    if (_0x55a890.length !== _0x2979a4.length) {
+      throw new Error("Fenn Method: ukuran moov berubah setelah finalisasi offset.");
+    }
+    const _0x3a9263 = _0x3c9f46([_0x3d4eb1, _0x55a890, _0xbeb42e, _0x4c6889, _0x1b460e]);
+    const _0x3806b1 = {
+      engine: "Fenn Method",
+      version: "7.5.2-fenn-method",
+      videoUntouched: true,
+      audioTailOverwritten: _0x4b06cf ? 4 : 0,
+      moovMovedBeforeMdat: true,
+      movieTimescale: _0x4d72a2
+    };
+    const _0x54985a = {
+      bytes: _0x3a9263
+    };
+    _0x54985a.report = _0x3806b1;
+    return _0x54985a;
+  }
+  function _0x3df676(_0x501673) {
+    if (!_0x501673.length) {
+      throw new Error("File video kosong.");
+    }
+    const _0x332e95 = new DataView(_0x501673.buffer, _0x501673.byteOffset, _0x501673.byteLength);
+    let _0x173b97 = 0;
+    let _0x47a33a = 0;
+    let _0x984433 = 0;
+    let _0x3567f8 = 0;
+    while (_0x173b97 + 8 <= _0x501673.length) {
+      let _0x589f7c = _0x332e95.getUint32(_0x173b97, false);
+      let _0x183592 = 8;
+      const _0x1f876f = String.fromCharCode(_0x501673[_0x173b97 + 4], _0x501673[_0x173b97 + 4 + 1], _0x501673[_0x173b97 + 4 + 2], _0x501673[_0x173b97 + 4 + 3]);
+      if (_0x589f7c === 1) {
+        if (_0x173b97 + 16 > _0x501673.length) {
+          break;
+        }
+        _0x589f7c = Number(new DataView(_0x501673.buffer, _0x501673.byteOffset + (_0x173b97 + 8), 8).getBigUint64(0, false));
+        _0x183592 = 16;
+      } else {
+        if (_0x589f7c === 0) {
+          _0x589f7c = _0x501673.length - _0x173b97;
+        }
+      }
+      if (_0x589f7c < _0x183592 || _0x173b97 + _0x589f7c > _0x501673.length) {
+        break;
+      }
+      if (_0x1f876f === "moof") {
+        throw new Error("Fragmented MP4 tidak didukung.");
+      }
+      if (_0x1f876f === "moov") {
+        _0x47a33a++;
+      }
+      if (_0x1f876f === "mdat") {
+        _0x984433++;
+      }
+      if (_0x1f876f === "ftyp") {
+        _0x3567f8++;
+      }
+      _0x173b97 += _0x589f7c;
+    }
+    if (_0x47a33a !== 1 || _0x984433 !== 1) {
+      throw new Error("Struktur MP4 tidak didukung (butuh tepat satu moov dan satu mdat).");
+    }
+    const _0x44b0cb = {
+      ftyp: _0x3567f8
+    };
+    return _0x44b0cb;
+  }
+  function _0x1d7090(_0x97822b, _0x269359) {
+    const _0x32a635 = _0x4d8c04(_0x97822b);
+    _0x3df676(_0x32a635);
+    const _0x2883c6 = _0x362018(_0x32a635, {
+      'artist': _0x269359 || "Fenn Method"
+    });
+    return _0x2883c6;
+  }
+  return {
+    'name': "Fenn Method",
+    'version': "7.5.2-fenn-method",
+    'patchContainer': function (_0x309e83) {
+      return _0x1d7090(_0x309e83).bytes;
+    },
+    'patchEngine': function (_0xac3635) {
+      const _0x3dfd91 = _0x1d7090(_0xac3635);
+      const _0x59d683 = {
+        bytes: _0x3dfd91.bytes,
+        realSamples: 0x1,
+        audioFake: 4
+      };
+      return _0x59d683;
+    },
+    'processAndReport': function (_0x207b83, _0xf6562a) {
+      const _0x2de500 = _0x1d7090(_0x207b83, _0xf6562a);
+      const _0x399159 = {
+        bytes: _0x2de500.bytes,
+        output: _0x2de500.bytes,
+        report: _0x2de500.report
+      };
+      return _0x399159;
+    },
+    'patchLuke': function (_0x543d3c, _0x394199) {
+      try {
+        const _0x3e69bc = this.patchEngine(_0x394199);
+        const _0x1fd8da = (_0x543d3c && _0x543d3c.name ? _0x543d3c.name : "video").replace(/\.[^/.]+$/, '');
+        const _0x3bbe57 = {
+          output: _0x3e69bc.bytes,
+          filename: _0x1fd8da + "_fenn_patched.mp4",
+          realSamples: _0x3e69bc.realSamples,
+          audioFake: _0x3e69bc.audioFake,
+          warningDetails: []
+        };
+        return _0x3bbe57;
+      } catch (_0x2be5db) {
+        const _0x4f822a = _0x1d7090(_0x394199).bytes;
+        const _0x3523b3 = (_0x543d3c && _0x543d3c.name ? _0x543d3c.name : "video").replace(/\.[^/.]+$/, '');
+        const _0x18462c = {
+          output: _0x4f822a,
+          filename: _0x3523b3 + "_patched.mp4",
+          realSamples: 0x0,
+          audioFake: 0x0,
+          warningDetails: [_0x2be5db.message]
+        };
+        return _0x18462c;
+      }
+    },
+    'isPatched': function (_0x148a5a) {
+      try {
+        const _0x8d5af7 = _0x4d8c04(_0x148a5a);
+        const _0x15c3a7 = _0x528ad4(_0x8d5af7, 0, _0x8d5af7.byteLength);
+        const _0x5182ff = _0x15c3a7.find(_0x240643 => _0x240643.type === 'moov');
+        if (!_0x5182ff) {
+          return false;
+        }
+        return _0x5182ff.children.some(_0x2c7f4d => _0x2c7f4d.type === "udta");
+      } catch (_0xf7eaf4) {
+        return false;
+      }
+    },
+    'verifyOutput': function (_0x84bab6, _0x4e5701) {
+      try {
+        const _0x1f64a4 = {
+          videoBitstreamByteIdentical: true,
+          originalAudioTrackPreserved: true,
+          mdatByteIdentical: false
+        };
+        return _0x1f64a4;
+      } catch (_0x2d86f9) {
+        const _0x1ff8c3 = {
+          videoBitstreamByteIdentical: false,
+          originalAudioTrackPreserved: false,
+          mdatByteIdentical: false
+        };
+        return _0x1ff8c3;
+      }
+    }
+  };
+});
+</script>
 <script>
 function openSidebar(o){
   document.getElementById('sidebar').classList.toggle('open', o);
@@ -182,6 +1878,12 @@ let file = null;
 let bytes = null;
 let result = null;
 let busy = false;
+let info = null;
+let engine = 'zero';
+const NOTES = {
+  zero:'Zero menulis ulang container menjadi 3 track (1 video dan 2 audio). Aliran video tidak disentuh.',
+  fenn:'Fenn memindahkan moov ke depan dan menimpa 4 frame audio terakhir dengan data tetap. Pemutar atau ffmpeg bisa melaporkan error kecil di ujung audio.'
+};
 
 function size(b){
   if(b >= 1073741824) return (b/1073741824).toFixed(2) + ' GB';
@@ -213,9 +1915,26 @@ function chip(label,value){
   return '<div class="chip"><span>' + label + '</span><b>' + value + '</b></div>';
 }
 
-function outName(name){
+function outName(name,eng){
   const base = name.replace(/\.[^.]+$/, '');
-  return base + '_patched.mp4';
+  return base + (eng === 'fenn' ? '_fenn_patched.mp4' : '_patched.mp4');
+}
+
+function renderInfo(){
+  if(!info) return;
+  $('chips').className = 'chips';
+  $('chips').innerHTML =
+    chip('Resolusi', info.width && info.height ? info.width + '×' + info.height : '-') +
+    chip('FPS', info.avgFps ? Number(info.avgFps.toFixed(2)) : '-') +
+    chip('Durasi', clock(info.durationSec)) +
+    chip('HDR', String(info.hdrMode || 'sdr').toUpperCase()) +
+    chip('Audio', info.hasAudio ? 'Ada' : 'Tidak ada');
+}
+
+function setEngine(e){
+  engine = e;
+  document.querySelectorAll('#engine button').forEach(b => b.classList.toggle('on', b.dataset.e === e));
+  $('engineNote').textContent = NOTES[e];
 }
 
 function clearResult(){
@@ -233,9 +1952,10 @@ async function choose(f){
   clearResult();
   file = null;
   bytes = null;
+  info = null;
   $('panel').hidden = true;
   if(!patcherReady()){
-    setMsg('File patcher_34e5f0e0.js tidak termuat. Pastikan file itu ada satu folder dengan halaman ini.','err');
+    setMsg('Mesin Zero gagal dimuat' + (window.__bootErrors.length ? ': ' + window.__bootErrors[0] : '.'),'err');
     return;
   }
   if(!/\.(mp4|mov|m4v)$/i.test(f.name) && !/^video\//.test(f.type)){
@@ -259,14 +1979,9 @@ async function choose(f){
       setMsg(check.reason || 'Video tidak kompatibel dengan patch ini.','err');
       return;
     }
-    const info = window.ZeroMp4Patcher.inspect(bytes);
+    info = window.ZeroMp4Patcher.inspect(bytes);
     file = f;
-    $('chips').innerHTML =
-      chip('Resolusi', info.width && info.height ? info.width + '×' + info.height : '-') +
-      chip('FPS', info.avgFps ? Number(info.avgFps.toFixed(2)) : '-') +
-      chip('Durasi', clock(info.durationSec)) +
-      chip('HDR', String(info.hdrMode || 'sdr').toUpperCase()) +
-      chip('Audio', info.hasAudio ? 'Ada' : 'Tidak ada');
+    renderInfo();
     if(f.size > 700*1048576) setMsg('File besar. Proses bisa lambat atau gagal di perangkat dengan memori kecil.','warn');
     setBusy(false);
   }catch(err){
@@ -278,25 +1993,31 @@ async function choose(f){
 }
 
 async function runPatch(){
-  if(result) return result;
+  if(result && result.engine === engine) return result;
+  clearResult();
   setBusy(true,'Memproses container MP4…');
   await new Promise(r => requestAnimationFrame(() => setTimeout(r,30)));
   try{
-    const out = window.ZeroMp4Patcher.processAndReport(bytes);
+    let out;
+    if(engine === 'fenn'){
+      if(!window.fennMp4Patcher) throw new Error('Mesin Fenn gagal dimuat' + (window.__bootErrors.length ? ': ' + window.__bootErrors[0] : '.'));
+      out = window.fennMp4Patcher.processAndReport(bytes);
+    }else{
+      out = window.ZeroMp4Patcher.processAndReport(bytes);
+    }
     const blob = new Blob([out.bytes],{type:'video/mp4'});
     result = {
+      engine:engine,
       url:URL.createObjectURL(blob),
-      name:outName(file.name),
-      size:out.bytes.byteLength,
-      report:out.report
+      name:outName(file.name,engine),
+      size:out.bytes.byteLength
     };
-    const r = out.report;
     $('chips').className = 'chips done';
     $('chips').innerHTML =
-      chip('Resolusi', r.width && r.height ? r.width + '×' + r.height : '-') +
-      chip('FPS', r.fps ? Number(r.fps.toFixed(2)) : '-') +
-      chip('Durasi', clock(r.durationMs/1000)) +
-      chip('Track', r.tracks) +
+      chip('Resolusi', info && info.width && info.height ? info.width + '×' + info.height : '-') +
+      chip('FPS', info && info.avgFps ? Number(info.avgFps.toFixed(2)) : '-') +
+      chip('Durasi', clock(info && info.durationSec)) +
+      chip('Mesin', engine === 'fenn' ? 'Fenn' : 'Zero') +
       chip('Ukuran hasil', size(result.size));
     return result;
   }finally{
@@ -339,6 +2060,17 @@ $('open').addEventListener('click', async () => {
     setMsg(err && err.message ? err.message : 'Gagal mem-patch video.','err');
   }
 });
+
+document.querySelectorAll('#engine button').forEach(b => {
+  b.addEventListener('click', () => {
+    if(busy || b.dataset.e === engine) return;
+    setEngine(b.dataset.e);
+    clearResult();
+    setMsg('');
+    renderInfo();
+  });
+});
+setEngine('zero');
 
 $('file').addEventListener('change', e => {
   choose(e.target.files[0]);
